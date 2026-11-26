@@ -31,7 +31,7 @@ pub struct NavigationPanel {
     pub should_toggle_auto_loading: bool,
     /// Flag to trigger goto navigation (0-based index)
     pub should_goto_event: Option<usize>,
-    /// Flag to cancel an in-progress next-event search
+    /// Flag to cancel a running next-event search
     pub should_cancel_search: bool,
     /// Whether the index label is in edit mode
     editing_index: bool,
