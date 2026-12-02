@@ -439,7 +439,7 @@ mod tests {
     fn one_bad_log_does_not_drop_the_response() {
         // Middle log has a layer value SourceLog cannot decode: "src": "UE"
         // is not an ENB/MME variant — this is what breaks real UE exports.
-        let bad = r#"{"data": ["x"], "src": "UE", "idx": 7, "timestamp": 1, "layer": "RRC"}"#;
+        let bad = r#"{"data": ["x"], "src": "UNKNOWN", "idx": 7, "timestamp": 1, "layer": "RRC"}"#;
         let logs = format!("{VALID_PHY}, {bad}, {VALID_MAC}");
         let envelope = make_response(&logs);
         let values = envelope["logs"].as_array().unwrap();

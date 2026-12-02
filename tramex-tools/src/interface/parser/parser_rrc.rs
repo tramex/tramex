@@ -81,9 +81,13 @@ impl FileParser for RRCParser {
             0
         };
 
+        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &Layer::RRC);
+
         let trace = Trace {
             timestamp,
             layer: Layer::RRC,
+            direction,
+            ue_id,
             additional_infos: mtype,
             text: Some(text),
             binary,

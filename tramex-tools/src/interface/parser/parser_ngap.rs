@@ -91,9 +91,13 @@ impl FileParser for NGAPParser {
             0
         };
 
+        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &Layer::NGAP);
+
         let trace = Trace {
             timestamp,
             layer: Layer::NGAP,
+            direction,
+            ue_id,
             additional_infos,
             text: Some(text),
             binary,
@@ -144,6 +148,7 @@ impl LayerParser for NGAPParser {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::missing_panics_doc)]
     use super::*;
 
     #[test]

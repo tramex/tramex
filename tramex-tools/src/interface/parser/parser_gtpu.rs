@@ -166,9 +166,13 @@ impl FileParser for GTPUParser {
             0
         };
 
+        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &Layer::GTPU);
+
         let trace = Trace {
             timestamp,
             layer: Layer::GTPU,
+            direction,
+            ue_id,
             additional_infos,
             text: Some(text),
             binary,
@@ -203,6 +207,7 @@ impl LayerParser for GTPUParser {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::missing_panics_doc)]
     use super::*;
 
     #[test]

@@ -560,16 +560,18 @@ impl EventSubscriber for PowerPanel {
         self.samples.insert(pos, sample);
     }
 
-    fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
+    fn on_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext) {
         self.focused_trace_index = Some(index);
 
-        // Center the window on the focused event: use its own SFN if it is a PHY
-        // trace, otherwise the closest sample (by trace index) as a proxy.
-        let target = match &event.additional_infos {
-            AdditionalInfos::PHYInfos(phy) => {
-                Some(global_slot(self.hfn_for(index, phy.frame, phy.slot), phy.frame, phy.slot))
+        // Center the window on the focused event: use the SFN of its PHY trace
+        // (the event itself, or the PHY carrying it), otherwise the closest
+        // sample (by trace index) as a proxy.
+        let target = match crate::panels::focus_phy(event, index, context.all_events) {
+            Some((phy_idx, phy)) => {
+                self.focused_trace_index = Some(phy_idx);
+                Some(global_slot(self.hfn_for(phy_idx, phy.frame, phy.slot), phy.frame, phy.slot))
             }
-            _ => self
+            None => self
                 .samples
                 .iter()
                 .min_by_key(|s| s.trace_index.abs_diff(index))

@@ -32,9 +32,13 @@ impl BasicParser {
             0
         };
 
+        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &layer);
+
         let trace = Trace {
             timestamp,
             layer,
+            direction,
+            ue_id,
             additional_infos: AdditionalInfos::None,
             text: Some(text),
             binary,

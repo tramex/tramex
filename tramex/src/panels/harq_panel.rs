@@ -5,11 +5,12 @@
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
 use crate::panels::NAVIGATE_REQUEST_ID;
-use crate::theme::ThemeColors;
+use crate::theme::{ArrowColors, ThemeColors};
 use egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 use tramex_tools::{
     data::{AdditionalInfos, Trace},
     errors::TramexError,
+    interface::layer::Layer,
     interface::parser::parser_phy::{PHYChannelData, PHYChannelType},
     interface::types::Direction,
 };
@@ -172,6 +173,10 @@ pub struct HarqPanel {
     #[serde(skip)]
     current_index: usize,
 
+    /// PHY trace carrying the focused non-PHY trace, highlighted as related
+    #[serde(skip)]
+    related_phy: Option<usize>,
+
     /// Cached arrows
     #[serde(skip)]
     arrows: Vec<HarqArrow>,
@@ -207,6 +212,7 @@ impl HarqPanel {
     pub fn new() -> Self {
         Self {
             current_index: 0,
+            related_phy: None,
             arrows: Vec::new(),
             should_scroll: false,
             end_limit: (0, 0, 0),
@@ -350,7 +356,9 @@ impl HarqPanel {
         let mut scroll_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
 
         if self.should_scroll
-            && let Some(pos) = displayed.iter().position(|a| a.trace_index == self.current_index)
+            && let Some(pos) = displayed
+                .iter()
+                .position(|a| a.trace_index == self.related_phy.unwrap_or(self.current_index))
         {
             let arrow_y = pos as f32 * arrow_height;
             let centered = (arrow_y - scroll_height / 2.0).max(0.0);
@@ -380,6 +388,7 @@ impl HarqPanel {
             for (i, arrow) in displayed.iter().enumerate() {
                 let y = rect.top() + (i as f32 * arrow_height) + arrow_height / 2.0;
                 let is_current = arrow.trace_index == self.current_index;
+                let is_related = !is_current && Some(arrow.trace_index) == self.related_phy;
 
                 // Clickable row: navigate to this trace when clicked
                 let row_rect = Rect::from_min_max(
@@ -424,6 +433,8 @@ impl HarqPanel {
                     painter.rect_filled(highlight_rect, 2.0, highlight_bg);
                     // Use strong text for focused label, bright arrow
                     (base_color, 3.0, theme.text_strong)
+                } else if is_related {
+                    (ArrowColors::RELATED, 2.5, ArrowColors::RELATED)
                 } else {
                     (base_color, 1.5, theme.text)
                 };
@@ -547,20 +558,28 @@ impl EventSubscriber for HarqPanel {
         }
     }
 
-    fn on_event_focused(&mut self, _event: &Trace, index: usize, context: &EventContext) {
+    fn on_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext) {
         self.current_index = index;
         self.should_scroll = true;
+
+        // For a non-PHY event, the PHY trace carrying it is highlighted as related.
+        self.related_phy = if event.layer == Layer::PHY {
+            None
+        } else {
+            crate::panels::focus_phy(event, index, context.all_events).map(|(i, _)| i)
+        };
+        let focus_index = self.related_phy.unwrap_or(index);
 
         // The buffer only keeps max_arrows entries: navigating outside that window
         // (typically backwards to dropped events) requires regenerating the arrows.
         let needs_rebuild = match self.buffered_range() {
             // Backwards out of the window: arrows were dropped, rebuild.
-            Some((lo, _)) if index < lo => true,
+            Some((lo, _)) if focus_index < lo => true,
             // Forwards out of the window: only rebuild if PHY arrows are missing
             // in between (otherwise the buffer already holds the newest arrows).
-            Some((_, hi)) if index > hi => context
+            Some((_, hi)) if focus_index > hi => context
                 .all_events
-                .get((hi + 1)..=index.min(context.all_events.len().saturating_sub(1)))
+                .get((hi + 1)..=focus_index.min(context.all_events.len().saturating_sub(1)))
                 .is_some_and(|slice| {
                     slice
                         .iter()
@@ -571,13 +590,14 @@ impl EventSubscriber for HarqPanel {
             None => true,
         };
         if needs_rebuild {
-            self.rebuild_window(context.all_events, index);
+            self.rebuild_window(context.all_events, focus_index);
         }
     }
 
     fn on_events_cleared(&mut self) {
         self.arrows.clear();
         self.current_index = 0;
+        self.related_phy = None;
         self.should_scroll = false;
         self.end_limit = (0, 0, 0);
         self.has_first_event = false;

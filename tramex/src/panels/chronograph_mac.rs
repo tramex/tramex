@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use tramex_tools::{
     data::Trace,
     errors::TramexError,
-    interface::{layer::Layer, types::Direction},
+    interface::{association::ASSOCIATION_LOOKBACK_WINDOW, layer::Layer, types::Direction},
 };
 
 /// Hardware element in the chronograph (only UE and BST for MAC/RLC/PDCP)
@@ -38,11 +38,13 @@ struct MessageArrow {
     message: String,
     /// Channels (SRB/DRB) carried by this trace
     channels: Vec<String>,
+    /// Frame:slot of the PHY trace carrying this message, if associated
+    frame_slot: Option<String>,
 }
 
 impl MessageArrow {
     /// Determine arrow direction based on layer and direction
-    fn from_trace(trace: &Trace, index: usize) -> Option<Self> {
+    fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
         // Only handle MAC, RLC, and PDCP layers
         let layer = match &trace.layer {
             Layer::MAC | Layer::RLC | Layer::PDCP => trace.layer.clone(),
@@ -69,6 +71,7 @@ impl MessageArrow {
             layer,
             message,
             channels: Self::extract_channels(trace),
+            frame_slot: crate::panels::phy_frame_slot(trace, events),
         })
     }
 
@@ -285,7 +288,7 @@ impl ChronographMac {
         let mut arrows: Vec<MessageArrow> = Vec::new();
         let mut i = center;
         loop {
-            if let Some(arrow) = MessageArrow::from_trace(&all_events[i], i) {
+            if let Some(arrow) = MessageArrow::from_trace(&all_events[i], i, all_events) {
                 arrows.push(arrow);
             }
             if i == 0 || arrows.len() >= half {
@@ -300,7 +303,7 @@ impl ChronographMac {
             if arrows.len() >= self.max_arrows {
                 break;
             }
-            if let Some(arrow) = MessageArrow::from_trace(event, j) {
+            if let Some(arrow) = MessageArrow::from_trace(event, j, all_events) {
                 arrows.push(arrow);
             }
         }
@@ -539,8 +542,11 @@ impl ChronographMac {
                 ));
 
                 // Draw message text on top of arrow
-                // Format: "LAYER - message"
-                let text = format!("{:?} - {}", arrow.layer, arrow.message);
+                // Format: "frame:slot LAYER - message" (frame:slot only when the PHY carrier is known)
+                let text = match &arrow.frame_slot {
+                    Some(fs) => format!("{} {:?} - {}", fs, arrow.layer, arrow.message),
+                    None => format!("{:?} - {}", arrow.layer, arrow.message),
+                };
                 let text_pos = Pos2::new((from_x + to_x) / 2.0, y - 10.0);
 
                 // Truncate text if too long
@@ -604,9 +610,25 @@ impl EventSubscriber for ChronographMac {
     }
     fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
 
-    fn on_event_added(&mut self, event: &Trace, index: usize, _context: &EventContext) {
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
+        // Late associations: a DL trace at the end of a batch only gets its PHY
+        // parent once the next batch is processed. Refresh recent arrows that are
+        // still missing their carrier's frame:slot.
+        for arrow in self
+            .arrows
+            .iter_mut()
+            .rev()
+            .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
+        {
+            if arrow.frame_slot.is_none()
+                && let Some(t) = context.all_events.get(arrow.trace_index)
+            {
+                arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+            }
+        }
+
         // When a new event is added, create an arrow for it
-        if let Some(arrow) = MessageArrow::from_trace(event, index) {
+        if let Some(arrow) = MessageArrow::from_trace(event, index, context.all_events) {
             // Check if arrow already exists (avoid duplicates when changing filters)
             if self.arrows.iter().any(|a| a.trace_index == index) {
                 log::trace!("ChronographMac: Arrow for event {} already exists, skipping", index);
@@ -656,7 +678,7 @@ impl EventSubscriber for ChronographMac {
                     slice
                         .iter()
                         .enumerate()
-                        .any(|(offset, ev)| MessageArrow::from_trace(ev, hi + 1 + offset).is_some())
+                        .any(|(offset, ev)| MessageArrow::from_trace(ev, hi + 1 + offset, context.all_events).is_some())
                 }),
             Some(_) => false,
             None => true,
@@ -666,8 +688,8 @@ impl EventSubscriber for ChronographMac {
         }
 
         // Update related parent/child indices for highlighting
-        self.related_parent = event.relation.get_parent_indices().cloned();
-        self.related_child = event.relation.get_child_indices().cloned();
+        self.related_parent = crate::panels::without_phy(event.relation.get_parent_indices(), context.all_events);
+        self.related_child = crate::panels::without_phy(event.relation.get_child_indices(), context.all_events);
 
         log::trace!(
             "ChronographMac: Focused on event {}, parent={:?}, child={:?}",

@@ -804,10 +804,15 @@ Removed legacy migration scaffolding:
 ## 7. Trace Association System
 
 #### Implementation Date
-2025-01-11
+2025-01-11 : NAS/RRC and NGAP/NAS relations  
+2026-12-02 : PHY carrier relations (MAC/RLC/PDCP/RRC/NAS → PHY), frame:slot on chronograph arrows, carrier focus in radio panels
 
 ### 7.0. Overview
 A flexible, rule-based system for linking related protocol messages across layers, enabling visibility into parent/child relationships between traces.
+
+Two families of relations are computed:
+- **Protocol relations**: NAS ↔ RRC and NGAP ↔ NAS, matched on the NAS binary content.
+- **PHY carrier relations** (added 2026-12): MAC, RLC, PDCP, RRC and NAS traces are linked to the PHY trace (PUSCH/PDSCH) that carries them over the air, see [ToPhyRule](#tophyrule).
 
 ### 7.1. Key Principles
 
@@ -836,6 +841,19 @@ pub enum AssociationStatus {
 **Why `Vec<usize>` for multiple associations?**  
 This is specific to **NAS**, which is carried by both RRC (radio layer) and NGAP (core network). A NAS message can have two parents simultaneously. For logic convenience and consistency, this multi-parent support has been applied to all layers, and extended to children as well for shared logic and possible evolution.
 
+With the PHY carrier relations, the PHY trace is stored as an additional parent: a NAS trace can now have `parent = [RRC, PHY]` (or `[NGAP]` on the core side), and a PUSCH/PDSCH lists all the MAC/RLC/PDCP/RRC/NAS traces it carries as children. Code reading `get_parent_index()` (first parent only) must keep this in mind.
+
+**Direction and UE id on `Trace`**  
+To match any layer against PHY, `Trace` carries two generic fields, filled for every layer instead of being duplicated in each `AdditionalInfos` variant (MAC/RLC/PDCP use `AdditionalInfos::None`):
+```rust
+pub direction: Direction,  // UL / DL / TO / FROM / NA
+pub ue_id: Option<u64>,    // UE id (hex in logs), None for broadcast "-" or absent
+```
+- **File mode**: read from the first log line, 3rd field = direction, 4th field = UE id (only for PHY, MAC, RLC, PDCP, RRC and NAS).
+- **WebSocket mode**: taken from the message header in `build_trace`.
+
+The `direction` already present in `AdditionalInfos` variants is unchanged.
+
 #### 7.1.2. Window-Based Search
 
 Associations are found by searching within a **configurable window** around the source trace:
@@ -847,9 +865,10 @@ Associations are found by searching within a **configurable window** around the 
          search_backward      current trace      search_forward
 ```
 
-- **Default window**: 10 traces in each direction
+- **Default window**: 10 traces in each direction (NAS/RRC, NGAP/NAS)
+- **PHY window**: 32 traces (`PHY_SEARCH_WINDOW`). A window of 10 was too narrow: in `gnb-64.log`, a UL PDCP is logged 12 traces after its PUSCH, with DL RLC/MAC/PDCCH traces in between. The layer check runs first, so a larger window stays cheap.
 - **Efficiency**: Avoids scanning entire event list. 
-- **Configurable**: Each rule can override `window_size()`
+- **Configurable**: Each rule can override `window_size()`; both windows can be changed at runtime in **Settings → Parameters** (`AssociationRules::with_windows(protocol_window, phy_window)`).
 
 #### 7.1.3. Preferred Direction
 
@@ -867,6 +886,8 @@ pub enum SearchDirection {
 **Typical usage:**
 - **Uplink (UL/TO)**: Search backward first (carrier came before because the ENB/GNB is reading encapsulation with lower level first)
 - **Downlink (DL/FROM)**: Search forward first (carrier comes after because the ENB/GNB is encapsulating higher level first)
+
+> **Known inconsistency:** the default `SearchDirection::from_direction` maps `FROM` to `BackwardFirst` and `TO` to `ForwardFirst`, the opposite of the rule above. `NgapToNasRule` and `ToPhyRule` override `preferred_direction()` to follow UL/TO → backward, DL/FROM → forward. A comment marks it in the code; harmonising the default is left for later.
 
 #### 7.1.4. Message Filtering
 
@@ -916,6 +937,9 @@ pub trait AssociationRule {
     // Layer configuration
     fn source_layer(&self) -> Layer;
     fn target_layer(&self) -> Layer;
+
+    // Skip the search for this source trace (returns NotApplicable)
+    fn applies_to(&self, source: &Trace) -> bool { true }
     
     // Core matching logic
     fn matches(&self, source: &Trace, candidate: &Trace) -> bool;
@@ -995,11 +1019,13 @@ This means:
 When new batches arrive, traces near the batch boundary are re-processed to catch associations that span batches:
 
 ```rust
-let lookback_window = 20;
-let lookback_start = start_index.saturating_sub(lookback_window);
+let lookback = rules.max_window_size().max(ASSOCIATION_LOOKBACK_WINDOW); // 32 by default
+let lookback_start = start_index.saturating_sub(lookback);
 // Reset NotFound status in lookback range to NotComputed
 // Then recompute from lookback_start
 ```
+
+The lookback must be at least the largest rule window. Otherwise a DL trace at the end of a batch, whose PDSCH carrier only arrives in the next batch, would never be searched again.
 
 ### 7.5. Chronograph Integration
 
@@ -1009,6 +1035,32 @@ Related traces are visually highlighted:
 - **Other traces**: Theme-aware default color
 
 Chronograph arrows are interactive: clicking an arrow writes its trace index under the shared `NAVIGATE_REQUEST_ID`, which the frontend forwards to `Application::navigate_to`. HARQ, Power, Chronograph RAN, and Chronograph MAC-RLC-PDCP use the same panel-to-frontend navigation mechanism.
+
+#### 7.5.1. PHY carrier in the UI
+
+Shared helpers in `tramex/src/panels/mod.rs`:
+
+| Helper | Role |
+|--------|------|
+| `without_phy(indices, events)` | Removes PHY indices from parent/child lists, so chronograph highlighting is unchanged by the PHY relations |
+| `phy_frame_slot(trace, events)` | `"frame:slot"` of the PHY carrier (first PHY parent), if any |
+| `focus_phy(event, index, events)` | PHY trace to show for a focused event: the event itself if it is PHY, else its PHY carrier |
+
+**Chronographs (RAN and MAC-RLC-PDCP):**
+- Each `MessageArrow` stores `frame_slot: Option<String>`; the label becomes `"{frame}:{slot} {layer} - {message}"` (same format as the HARQ panel), or keeps `"{layer} - {message}"` when no carrier was found.
+- DL carriers arrive after the higher-layer trace, possibly in the next batch: when an event is added, recent arrows (within `ASSOCIATION_LOOKBACK_WINDOW`) that still have no `frame_slot` are refreshed.
+- In the RAN chronograph only RRC/NAS can get a prefix (NGAP/GTPU are never carried by PHY).
+
+**Radio panels (Resource Blocks, Power, HARQ):**  
+Each panel resolves the carrier inside its own `on_event_focused` with `focus_phy(event, index, context.all_events)`. The event bus, `EventSubscriber` and `Application::navigate_to` are untouched: no second focus event is emitted (which would replace the user selection or loop through `NAVIGATE_REQUEST_ID`), and the other panels still focus the trace the user picked.
+
+| Panel | Behaviour when a non-PHY trace with a carrier is focused |
+|-------|---------------------------------------------------------|
+| Resource Blocks | `focused_trace_index`/`focused_phy_info` set to the carrier: grid centred and cells highlighted exactly like a directly focused PHY |
+| Power | Window centred on the carrier's SFN, carrier sample highlighted (PUSCH only: PDSCH has no power sample) |
+| HARQ | New `related_phy: Option<usize>`; carrier arrow drawn with `ArrowColors::RELATED`, scroll and buffer rebuild target the carrier |
+
+Without a carrier (no PHY logging, MIB, NGAP, GTPU…), behaviour is the same as before.
 
 ### 7.6. Implemented Rules
 
@@ -1034,6 +1086,34 @@ Chronograph arrows are interactive: clicking an arrow writes its trace index und
 | Valid Source | `initial ue message`, `downlink nas transport`, `uplink nas transport`, `initial context setup request` |
 | Valid Target | All NAS messages |
 
+#### ToPhyRule
+One generic rule, registered once per source layer (MAC, RLC, PDCP, RRC, NAS). Relations are always **XXX → PHY**, never PHY → XXX: every higher-layer trace is carried by a PHY trace, but most PHY traces (PDCCH, PUCCH, PRACH, retransmissions…) carry nothing, so searching from the higher layer is both correct and cheaper.
+
+| Parameter | Value |
+|-----------|-------|
+| Source Layer | MAC, RLC, PDCP, RRC, NAS |
+| Target Layer | PHY |
+| `source_is_child` | `true` (PHY is parent) |
+| Window Size | 32 (`PHY_SEARCH_WINDOW`) |
+| Search | UL/TO → `BackwardOnly`, DL/FROM → `ForwardOnly` |
+| Skipped (`applies_to`) | Traces without direction, RRC MIB (`BCCH-BCH`, carried by PBCH which is not logged) |
+
+Search ordering, confirmed on `gnb-64.log`:
+- **UL**: `PUSCH → MAC → RLC… → PDCP…` (gNB decodes the lower layer first)
+- **DL**: `PDCP/RLC… → MAC → PDCCH → PDSCH` (gNB encapsulates the higher layer first)
+
+Strict `…Only` directions are used: with `…First`, the fallback would find the previous/next PUSCH/PDSCH, i.e. a wrong carrier.
+
+Matching (`matches`):
+1. Candidate must be a PHY trace whose air direction matches (UL/TO → UL, DL/FROM → DL). Direction is the primary criterion.
+2. **UE id is a weak check**: rejected only if both traces have a UE id and they differ (RRC, RLC… often have none).
+3. **RRC broadcast (BCCH, e.g. SIB1)**: carried by a `harq=si` PDSCH only.
+4. A `harq=si` PDSCH never carries a regular UE message.
+5. UL: `PUSCH` with a passing CRC (`crc=KO` carried nothing decoded).
+6. DL: `PDSCH` (searching forward naturally finds the first transmission before retransmissions). PDCCH (DCI only), PUCCH and PRACH never match.
+
+NGAP and GTPU have no PHY rule: they are not exchanged with the UE.
+
 
 #### Note on Rule Direction
 
@@ -1054,6 +1134,16 @@ There is no particular reason for this difference. Both orders are valid. The va
 - `tramex-tools/src/interface/association/relation.rs` - `TraceRelation`, `AssociationStatus`
 - `tramex-tools/src/interface/association/rules.rs` - `AssociationRule` trait, implementations
 - `tramex-tools/src/interface/association/matcher.rs` - `TraceMatcher`
+- `tramex-tools/tests/gnb_phy_associations.log` - extract of `gnb-64.log` (UL/DL chains + MIB/SIB1) for `test_phy_associations`
+
+**Modified for PHY carrier relations:**
+- `tramex-tools/src/data.rs`, `tramex-tools/src/interface/parser/mod.rs` - `Trace::direction`, `Trace::ue_id`
+- `tramex-tools/src/interface/association/rules.rs` - `ToPhyRule`, `applies_to()`, `with_windows()`, `max_window_size()`
+- `tramex-tools/src/interface/association/mod.rs` - `ASSOCIATION_LOOKBACK_WINDOW = 32`
+- `tramex-tools/tests/test_associations.rs` - `test_phy_associations`
+- `tramex/src/panels/mod.rs` - `without_phy`, `phy_frame_slot`, `focus_phy`
+- `tramex/src/panels/chronograph.rs`, `chronograph_mac.rs` - `frame:slot` arrow prefix, PHY filtered from highlighting
+- `tramex/src/panels/resources_blocks.rs`, `power_panel.rs`, `harq_panel.rs` - focus the PHY carrier
 
 ---
 

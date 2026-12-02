@@ -24,7 +24,7 @@ impl fmt::Display for Technology {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 /// File metadata extracted from header comments
 pub struct FileMetadata {
     /// Technology (LTE or NR)
@@ -54,7 +54,10 @@ pub struct FileMetadata {
     /// Number of resource blocks
     pub n_rb: Option<u16>,
 
-    /// IO mode ("SISO" if dl_mu=1, "MIMO" otherwise)
+    /// Downlink numerology; slots per subframe are 2 raised to this value.
+    pub dl_mu: Option<u8>,
+
+    /// IO mode (based on the n_layer_ul & n_layer_dl)
     pub io_mode: Option<String>,
 
     /// SSB configuration lines from header comments (multiple SSBs possible)
@@ -124,12 +127,15 @@ impl FileMetadata {
                     }
                 }
 
+                // Parse dl_mu for N_slots_per_subframe = 2^dl_mu
+                metadata.dl_mu = Self::extract_value(trimmed, "dl_mu=").and_then(|value| value.parse().ok());
+                
                 // Parse IO mode
-                if let Some(dl_mu_value) = Self::extract_value(trimmed, "dl_mu=")
-                    && let Some(ul_mu_value) = Self::extract_value(trimmed, "ul_mu=")
-                    && let (Ok(dl_mu), Ok(ul_mu)) = (dl_mu_value.parse::<u64>(), ul_mu_value.parse::<u64>())
+                if let Some(dl_layers) = Self::extract_value(trimmed, "n_layer_dl=")
+                    && let Some(ul_layers) = Self::extract_value(trimmed, "n_layer_ul=")
+                    && let (Ok(dl_layers), Ok(ul_layers)) = (dl_layers.parse::<u64>(), ul_layers.parse::<u64>())
                 {
-                    metadata.io_mode = Some(Self::io_mode(dl_mu, ul_mu));
+                    metadata.io_mode = Some(Self::io_mode(dl_layers, ul_layers));
                 }
             }
 
@@ -166,7 +172,7 @@ impl FileMetadata {
             }
         }
 
-        log::debug!("{:?}", metadata);
+        log::info!("Parsed file metadata: {:#?}", metadata);
         metadata
     }
 
@@ -244,11 +250,17 @@ impl FileMetadata {
             }
         }
 
-        if let (Some(dl_mu), Some(ul_mu)) = (
-            cell.get("dl_mu").and_then(|v| v.as_u64()),
-            cell.get("ul_mu").and_then(|v| v.as_u64()),
+        if let Some(dl_mu) = cell.get("dl_mu").and_then(|v| v.as_u64())
+            && let Ok(dl_mu) = u8::try_from(dl_mu)
+        {
+            self.dl_mu = Some(dl_mu);
+        }
+
+        if let (Some(dl_layers), Some(ul_layers)) = (
+            cell.get("n_layer_dl").and_then(|v| v.as_u64()),
+            cell.get("n_layer_ul").and_then(|v| v.as_u64()),
         ) {
-            self.io_mode = Some(Self::io_mode(dl_mu, ul_mu));
+            self.io_mode = Some(Self::io_mode(dl_layers, ul_layers));
         }
 
         // SSB list in the JSON replaces the "# SSB:" header lines
@@ -264,12 +276,12 @@ impl FileMetadata {
         }
     }
 
-    /// IO mode from the mu (numerology) values, shared by the "# Cell" header
-    /// line and the JSON metadata paths: dl_mu==1 → "SI" else "MI",
-    /// ul_mu==1 → "SO" else "MO".
-    fn io_mode(dl_mu: u64, ul_mu: u64) -> String {
-        let input = if dl_mu == 1 { "SI" } else { "MI" };
-        let output = if ul_mu == 1 { "SO" } else { "MO" };
+    /// IO mode from the number of layers.
+    /// MI = Multiple Input (ul_layers > 1), SI = Single Input (ul_layers == 1)
+    /// MO = Multiple Output (dl_layers > 1), SO = Single Output (dl_layers == 1)
+    fn io_mode(dl_layers: u64, ul_layers: u64) -> String {
+        let input = if ul_layers > 1 { "MI" } else { "SI" };
+        let output = if dl_layers > 1 { "MO" } else { "SO" };
         format!("{}{}", input, output)
     }
 
@@ -345,6 +357,7 @@ impl FileMetadata {
             "mode" => self.mode.clone(),
             "arfcn" => self.arfcn.map(|v| v.to_string()),
             "io_mode" => self.io_mode.clone(),
+            "dl_mu" => self.dl_mu.map(|v| v.to_string()),
             "ssb_info" => {
                 if self.ssb_info.is_empty() {
                     None
@@ -387,7 +400,8 @@ mod tests {
         assert_eq!(metadata.mode.as_deref(), Some("TDD"));
         assert_eq!(metadata.arfcn, Some(632628));
         assert_eq!(metadata.n_rb, Some(106));
-        assert_eq!(metadata.io_mode.as_deref(), Some("SISO"));
+        assert_eq!(metadata.io_mode, None);
+        assert_eq!(metadata.dl_mu, Some(1));
         assert_eq!(metadata.version.as_deref(), Some("UE version 2025-12-12"));
         assert!(metadata.cell_info.is_some());
     }
@@ -406,7 +420,8 @@ mod tests {
         assert_eq!(metadata.mode.as_deref(), Some("TDD"));
         assert_eq!(metadata.arfcn, Some(630328));
         assert_eq!(metadata.n_rb, Some(51));
-        assert_eq!(metadata.io_mode.as_deref(), Some("SISO"));
+        assert_eq!(metadata.io_mode, None);
+        assert_eq!(metadata.dl_mu, Some(1));
         assert_eq!(metadata.ssb_info, vec![SYNTH_SSB.to_string()]);
         assert_eq!(metadata.cell_info.as_deref(), Some(CELL_LINE));
     }
@@ -440,6 +455,21 @@ mod tests {
         assert_eq!(metadata.mode.as_deref(), Some("FDD"));
         assert_eq!(metadata.arfcn, Some(1));
         assert_eq!(metadata.n_rb, Some(25));
+    }
+
+    #[test]
+    fn layer_counts_determine_io_mode_independently_of_numerology() {
+        for (dl, ul, expected) in [(1, 1, "SISO"), (2, 1, "SIMO"), (1, 2, "MISO"), (2, 2, "MIMO")] {
+            let header = format!("# Cell 0: nr_arfcn=1 dl_mu=0 n_layer_dl={dl} n_layer_ul={ul}");
+            let metadata = FileMetadata::parse_from_lines(&[header]);
+            assert_eq!(metadata.io_mode.as_deref(), Some(expected));
+            assert_eq!(metadata.dl_mu, Some(0));
+
+            let json = format!("# Metadata:{{\"cells\":{{\"0\":{{\"dl_mu\":2,\"n_layer_dl\":{dl},\"n_layer_ul\":{ul}}}}}}}");
+            let metadata = FileMetadata::parse_from_lines(&[CELL_LINE.to_string(), json]);
+            assert_eq!(metadata.io_mode.as_deref(), Some(expected));
+            assert_eq!(metadata.dl_mu, Some(2));
+        }
     }
 
     #[test]

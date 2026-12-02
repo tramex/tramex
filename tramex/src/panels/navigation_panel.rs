@@ -195,8 +195,17 @@ impl NavigationPanel {
         });
     }
 
-    /// Convert milliseconds to HH:MM:SS.FFF format
+    /// Convert milliseconds to HH:MM:SS.FFF format, wrapped to 24h.
+    /// Values larger than a day are Unix epoch timestamps (WebSocket, UTC) and are shown in local time;
+    /// smaller values are times of day already written in the log file and are shown as is.
     fn format_timestamp(ms: i64) -> String {
+        const DAY_MS: i64 = 24 * 3600 * 1000;
+        if ms >= DAY_MS
+            && let Some(utc) = chrono::DateTime::from_timestamp_millis(ms)
+        {
+            return utc.with_timezone(&chrono::Local).format("%H:%M:%S%.3f").to_string();
+        }
+        let ms = ms.rem_euclid(DAY_MS);
         let total_seconds = ms / 1000;
         let milliseconds = ms % 1000;
         let hours = total_seconds / 3600;

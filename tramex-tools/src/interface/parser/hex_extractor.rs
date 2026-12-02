@@ -83,6 +83,7 @@ pub fn extract_binary_from_lines(lines: &[String]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::missing_panics_doc)]
     use super::*;
 
     #[test]

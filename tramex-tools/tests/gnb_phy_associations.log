@@ -1,0 +1,426 @@
+# lteenb version 2024-03-15, gcc 9.2.1
+# Licensed to 'Télécom ParisTech ' [8a6a4cbd5be14f9b18453920b31dbc669779fc827a1d128fca]
+# SMP C=10 P=normal bandwidth=20.0/40 PRACH=1 DRBs=1 RF0=1/1
+# Log file format:
+# time layer dir ue_id {cell_id rnti sfn channel:} message
+# global_ran_node_id=00103.74565
+# Cell 0x01: nr_arfcn=623028 ul_nr_arfcn=623028 pci=200 mode=TDD rat=nr n_rb_dl=51 n_rb_ul=51 dl_mu=1 ul_mu=1 ssb_mu=1 ssb_arfcn=622944 coreset0_prb=0:48 coreset0_idx=10
+# GBR limits: DL=9.400 Mre/s UL=2.742 Mre/s
+# Auto k1=[8,7,7,6,5,4,12,11] k2=[7,4] msg3_k2=5
+# PRACH: cfg_id=0 n_root_seqs=32
+# SSB: id=0 arfcn=622944 mu=1 L=8 period=20 offset=0 k_ssb=0 prb=12:20 symb=2
+# PUCCH capacity: ~180 UEs (RB_PUCCH=6 RB_an=1.462 RB_sr/UE=0.015 RB_csi/UE=0.010)
+# Scheduling capacity: ~3.2 PDCCH/slot ~1.6 AN/slot
+# CFG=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
+# Started on 2024-04-09 12:29:58
+# Rotated on 2024-04-09 13:20:45
+13:20:45.574 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 32 40 00  40 06 b9 cb c0 a8 03 02  E....2@.@.......
+        ...
+13:20:45.574 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 33 40 00  40 06 b9 ca c0 a8 03 02  E....3@.@.......
+        ...
+13:20:45.574 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 34 40 00  40 06 b9 c9 c0 a8 03 02  E....4@.@.......
+        ...
+13:20:45.575 [PHY] UL 003d 01 4644   729.9 PUSCH: harq=2 prb=2:47 symb=0:14 CW0: tb_len=5379 mod=8 rv_idx=0 cr=0.74 retx=0 crc=OK snr=23.8 epre=-45.2 ta=-0.0 re_symb=564,564,282,564,564,564,564,564,564,564,564,282,564,564 chan_symb=2,11
+        Link: re@0
+        Link: chan@29340
+13:20:45.575 [MAC] UL 003d 01 LCID:4 len=214 LCID:4 len=1459 LCID:4 len=1459 LCID:4 len=1459 LCID:4 len=774 
+13:20:45.575 [RLC] UL 003d DRB1 D/C=1 P=0 SI=10 SN=102821 SO=1247
+13:20:45.575 [RLC] UL 003d DRB1 D/C=1 P=0 SI=00 SN=102822
+13:20:45.575 [RLC] UL 003d DRB1 D/C=1 P=1 SI=00 SN=102823
+13:20:45.575 [RLC] UL 003d DRB1 D/C=1 P=0 SI=00 SN=102824
+13:20:45.575 [RLC] UL 003d DRB1 D/C=1 P=0 SI=01 SN=102825
+13:20:45.575 [PDCP] UL 003d DRB1 D/C=1 SN=157827
+13:20:45.575 [PDCP] UL 003d DRB1 D/C=1 SN=157828
+13:20:45.575 [RLC] DL 003d DRB1 D/C=0 CPT=0 ACK_SN=102825
+13:20:45.575 [PDCP] UL 003d DRB1 D/C=1 SN=157829
+13:20:45.575 [PDCP] UL 003d DRB1 D/C=1 SN=157830
+13:20:45.575 [MAC] DL 003d 01 LCID:4 len=3 PAD:len=45 
+13:20:45.575 [PHY] DL 003d 01 4644  729.16 PDCCH: ss_id=2 cce_index=0 al=2 dci=1_1
+	rb_alloc=0x0
+	time_domain_rsc=0
+	mcs1=11
+	ndi1=1
+	rv_idx1=0
+	harq_process=0
+	dai=0
+	tpc_command=1
+	pucch_rsc=0
+	harq_feedback_timing=5
+	antenna_ports=0
+	srs_request=0
+	dmrs_seq_init=0
+13:20:45.575 [PHY] DL 003d 01 4644  729.16 PDSCH: harq=0 prb=0 symb=1:13 k1=12 CW0: tb_len=51 mod=6 rv_idx=0 cr=0.49 retx=0
+13:20:45.575 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 35 40 00  40 06 b9 c8 c0 a8 03 02  E....5@.@.......
+        ...
+13:20:45.575 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 36 40 00  40 06 b9 c7 c0 a8 03 02  E....6@.@.......
+        ...
+13:20:45.575 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 37 40 00  40 06 b9 c6 c0 a8 03 02  E....7@.@.......
+        ...
+13:20:45.575 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 38 40 00  40 06 b9 c5 c0 a8 03 02  E....8@.@.......
+        ...
+13:20:45.577 [PHY] DL    - 01 ffff   730.0 PDSCH: harq=si prb=41:7 symb=2:12 CW0: tb_len=84 mod=2 rv_idx=2 cr=0.44
+13:20:45.577 [PHY] DL    - 01 ffff   730.0 PDCCH: ss_id=0 cce_index=0 al=4 dci=1_0
+	rb_alloc=0x149
+	time_domain_rsc=0
+	vrb_to_prb_map=0
+	mcs=6
+	rv_idx=2
+	si_indicator=0
+13:20:45.577 [GTPU] FROM 127.0.1.100:2152 G-PDU TEID=0xe4d45b99 QFI=1 SDU_len=52: IP/TCP 172.217.18.202:443 > 192.168.3.2:51158
+        0000:  34 ff 00 3c e4 d4 5b 99  00 00 00 85 01 00 01 00  4..<..[.........
+        0010:  45 40 00 34 50 2a 00 00  78 06 6f 0c ac d9 12 ca  E@.4P*..x.o.....
+        ...
+13:20:45.577 [GTPU] FROM 127.0.1.100:2152 G-PDU TEID=0xe4d45b99 QFI=1 SDU_len=52: IP/TCP 172.217.18.202:443 > 192.168.3.2:51158
+        0000:  34 ff 00 3c e4 d4 5b 99  00 00 00 85 01 00 01 00  4..<..[.........
+        0010:  45 40 00 34 50 2b 00 00  78 06 6f 0b ac d9 12 ca  E@.4P+..x.o.....
+        ...
+13:20:45.577 [GTPU] FROM 127.0.1.100:2152 G-PDU TEID=0xe4d45b99 QFI=1 SDU_len=52: IP/TCP 172.217.18.202:443 > 192.168.3.2:51158
+        0000:  34 ff 00 3c e4 d4 5b 99  00 00 00 85 01 00 01 00  4..<..[.........
+        0010:  45 40 00 34 50 2c 00 00  78 06 6f 0a ac d9 12 ca  E@.4P,..x.o.....
+        ...
+13:20:45.577 [PDCP] DL 003d DRB1 D/C=1 SN=82207
+13:20:45.577 [RLC] DL 003d DRB1 D/C=1 P=0 SI=00 SN=53313
+13:20:45.577 [PDCP] DL 003d DRB1 D/C=1 SN=82208
+13:20:45.577 [RLC] DL 003d DRB1 D/C=1 P=0 SI=00 SN=53314
+13:20:45.577 [PDCP] DL 003d DRB1 D/C=1 SN=82209
+13:20:45.577 [RLC] DL 003d DRB1 D/C=1 P=1 SI=00 SN=53315
+13:20:45.577 [MAC] DL 003d 01 LCID:4 len=58 LCID:4 len=58 LCID:4 len=58 PAD:len=20 
+13:20:45.577 [PHY] DL 003d 01 4644   730.1 PDCCH: ss_id=2 cce_index=0 al=2 dci=0_1 k2=7
+	rb_alloc=0x12f
+	time_domain_rsc=0
+	mcs=22
+	ndi=0
+	rv_idx=0
+	harq_process=2
+	dai=1
+	tpc_command=1
+	antenna_ports=0
+	srs_request=0
+	dmrs_seq_init=0
+	ul_sch_indicator=1
+13:20:45.577 [PHY] DL 003d 01 4644   730.1 PDCCH: ss_id=2 cce_index=2 al=2 dci=1_1
+	rb_alloc=0xc8
+	time_domain_rsc=0
+	mcs1=11
+	ndi1=0
+	rv_idx1=0
+	harq_process=3
+	dai=1
+	tpc_command=1
+	pucch_rsc=0
+	harq_feedback_timing=1
+	antenna_ports=0
+	srs_request=0
+	dmrs_seq_init=0
+13:20:45.577 [PHY] DL 003d 01 4644   730.1 PDSCH: harq=3 prb=47:4 symb=1:13 k1=7 CW0: tb_len=201 mod=6 rv_idx=0 cr=0.47 retx=0
+13:20:45.579 [PHY] UL 003d 01 4644  729.18 PUSCH: harq=0 prb=2:47 symb=0:14 CW0: tb_len=5379 mod=8 rv_idx=0 cr=0.74 retx=0 crc=OK snr=23.2 epre=-45.1 ta=-0.0 ack=1 re_symb=564,564,282,564,564,564,564,564,564,564,564,282,564,564 chan_symb=2,11
+        Link: re@38376
+        Link: chan@67716
+13:20:45.579 [MAC] UL 003d 01 LCID:4 len=3 LCID:4 len=690 LCID:4 len=1459 LCID:4 len=1459 LCID:4 len=1459 LCID:4 len=292 
+13:20:45.579 [RLC] UL 003d DRB1 D/C=0 CPT=0 ACK_SN=53309
+13:20:45.579 [RLC] UL 003d DRB1 D/C=1 P=0 SI=10 SN=102825 SO=771
+13:20:45.579 [RLC] UL 003d DRB1 D/C=1 P=0 SI=00 SN=102826
+13:20:45.579 [RLC] UL 003d DRB1 D/C=1 P=0 SI=00 SN=102827
+13:20:45.579 [RLC] UL 003d DRB1 D/C=1 P=0 SI=00 SN=102828
+13:20:45.579 [RLC] UL 003d DRB1 D/C=1 P=0 SI=01 SN=102829
+13:20:45.579 [PDCP] UL 003d DRB1 D/C=1 SN=157831
+13:20:45.579 [PDCP] UL 003d DRB1 D/C=1 SN=157832
+13:20:45.579 [PDCP] UL 003d DRB1 D/C=1 SN=157833
+13:20:45.579 [PHY] DL 003d 01 4644   730.5 PDCCH: ss_id=2 cce_index=4 al=2 dci=0_1 k2=4
+	rb_alloc=0x12f
+	time_domain_rsc=1
+	mcs=21
+	ndi=0
+	rv_idx=0
+	harq_process=0
+	dai=3
+	tpc_command=1
+	antenna_ports=0
+	srs_request=0
+	dmrs_seq_init=0
+	ul_sch_indicator=1
+13:20:45.579 [PDCP] UL 003d DRB1 D/C=1 SN=157834
+13:20:45.579 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 39 40 00  40 06 b9 c4 c0 a8 03 02  E....9@.@.......
+        ...
+13:20:45.579 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 3a 40 00  40 06 b9 c3 c0 a8 03 02  E....:@.@.......
+        ...
+13:20:45.579 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 3b 40 00  40 06 b9 c2 c0 a8 03 02  E....;@.@.......
+        ...
+13:20:45.579 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 3c 40 00  40 06 b9 c1 c0 a8 03 02  E....<@.@.......
+        ...
+13:20:45.580 [PHY] UL 003d 01 4644  729.19 PUSCH: harq=1 prb=15:34 symb=0:14 CW0: tb_len=3905 mod=8 rv_idx=0 cr=0.74 retx=0 crc=OK snr=23.7 epre=-45.5 ta=-0.1 ack=1 re_symb=408,408,204,408,408,408,408,408,408,408,408,204,408,408 chan_symb=2,11
+        Link: re@76752
+        Link: chan@97980
+13:20:45.580 [MAC] UL 003d 01 LCID:4 len=1172 LCID:4 len=1459 LCID:4 len=1265 
+13:20:45.580 [RLC] UL 003d DRB1 D/C=1 P=0 SI=10 SN=102829 SO=289
+13:20:45.580 [RLC] UL 003d DRB1 D/C=1 P=0 SI=00 SN=102830
+13:20:45.580 [RLC] UL 003d DRB1 D/C=1 P=0 SI=01 SN=102831
+13:20:45.580 [PDCP] UL 003d DRB1 D/C=1 SN=157835
+13:20:45.580 [PDCP] UL 003d DRB1 D/C=1 SN=157836
+13:20:45.580 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 3d 40 00  40 06 b9 c0 c0 a8 03 02  E....=@.@.......
+        ...
+13:20:45.580 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
+        0000:  34 ff 05 b4 53 15 ca a3  00 00 00 85 01 10 01 00  4...S...........
+        0010:  45 00 05 ac f8 3e 40 00  40 06 b9 bf c0 a8 03 02  E....>@.@.......
+        ...
+13:20:45.581 [GTPU] FROM 127.0.1.100:2152 G-PDU TEID=0xe4d45b99 QFI=1 SDU_len=52: IP/TCP 172.217.18.202:443 > 192.168.3.2:51158
+        0000:  34 ff 00 3c e4 d4 5b 99  00 00 00 85 01 00 01 00  4..<..[.........
+        0010:  45 40 00 34 50 2d 00 00  78 06 6f 09 ac d9 12 ca  E@.4P-..x.o.....
+        ...
+13:20:45.582 [PDCP] DL 003d DRB1 D/C=1 SN=82210
+13:20:45.582 [RLC] DL 003d DRB1 D/C=1 P=1 SI=00 SN=53316
+13:20:45.582 [MAC] DL 003d 01 LCID:4 len=58 PAD:len=40 
+13:20:45.582 [PHY] DL 003d 01 4644  730.10 PDCCH: ss_id=2 cce_index=6 al=2 dci=1_1
+	rb_alloc=0x33
+	time_domain_rsc=0
+	mcs1=11
+	ndi1=0
+	rv_idx1=0
+	harq_process=1
+	dai=0
+	tpc_command=1
+	pucch_rsc=0
+	harq_feedback_timing=0
+	antenna_ports=0
+	srs_request=0
+	dmrs_seq_init=0
+13:20:45.582 [PHY] DL 003d 01 4644  730.10 PDSCH: harq=1 prb=0:2 symb=1:13 k1=8 CW0: tb_len=101 mod=6 rv_idx=0 cr=0.48 retx=0
+13:20:45.637 [RRC] DL    - 01 BCCH-BCH-NR: MIB
+        0000:  5d 05 04                                          ]..
+        {
+          message mib: {
+            systemFrameNumber '101110'B,
+            subCarrierSpacingCommon scs30or120,
+            ssb-SubcarrierOffset 0,
+            dmrs-TypeA-Position pos2,
+            pdcch-ConfigSIB1 {
+              controlResourceSetZero 10,
+              searchSpaceZero 0
+            },
+            cellBarred notBarred,
+            intraFreqReselection allowed,
+            spare '0'B
+          }
+        }
+
+13:20:45.637 [RRC] DL    - 01 BCCH-NR: SIB1
+        0000:  74 81 01 70 10 40 04 06  00 00 ca 00 24 68 a0 38  t..p.@......$h.8
+        0010:  05 21 09 a0 30 00 00 46  4c 6b 6c 61 f3 70 40 20  .!..0..FLkla.p@ 
+        0020:  00 02 00 80 00 41 06 88  a0 72 48 40 00 00 23 27  .....A...rH@..#'
+        0030:  1a db 19 12 80 01 fa e2  55 8f 80 92 52 8e 37 10  ........U...R.7.
+        0040:  6e 10 db b5 6c 70 e8 04  16 03 b0 09 09 2d a3 0a  n...lp.......-..
+        {
+          message c1: systemInformationBlockType1: {
+            cellSelectionInfo {
+              q-RxLevMin -70,
+              q-QualMin -20
+            },
+            cellAccessRelatedInfo {
+              plmn-IdentityInfoList {
+                {
+                  plmn-IdentityList {
+                    {
+                      mcc {
+                        0,
+                        0,
+                        1
+                      },
+                      mnc {
+                        0,
+                        3
+                      }
+                    }
+                  },
+                  trackingAreaCode '000065'H,
+                  cellIdentity '001234501'H,
+                  cellReservedForOperatorUse notReserved
+                }
+              }
+            },
+            connEstFailureControl {
+              connEstFailCount n1,
+              connEstFailOffsetValidity s30,
+              connEstFailOffset 1
+            },
+            servingCellConfigCommon {
+              downlinkConfigCommon {
+                frequencyInfoDL {
+                  frequencyBandList {
+                    {
+                      freqBandIndicatorNR 78
+                    }
+                  },
+                  offsetToPointA 24,
+                  scs-SpecificCarrierList {
+                    {
+                      offsetToCarrier 0,
+                      subcarrierSpacing kHz30,
+                      carrierBandwidth 51
+                    }
+                  }
+                },
+                initialDownlinkBWP {
+                  genericParameters {
+                    locationAndBandwidth 13750,
+                    subcarrierSpacing kHz30
+                  },
+                  pdcch-ConfigCommon setup: {
+                    commonSearchSpaceList {
+                      {
+                        searchSpaceId 1,
+                        controlResourceSetId 0,
+                        monitoringSlotPeriodicityAndOffset sl1: NULL,
+                        monitoringSymbolsWithinSlot '10000000000000'B,
+                        nrofCandidates {
+                          aggregationLevel1 n0,
+                          aggregationLevel2 n0,
+                          aggregationLevel4 n4,
+                          aggregationLevel8 n0,
+                          aggregationLevel16 n0
+                        },
+                        searchSpaceType common: {
+                          dci-Format0-0-AndFormat1-0 {
+                          }
+                        }
+                      }
+                    },
+                    searchSpaceSIB1 0,
+                    searchSpaceOtherSystemInformation 1,
+                    pagingSearchSpace 1,
+                    ra-SearchSpace 1
+                  },
+                  pdsch-ConfigCommon setup: {
+                    pdsch-TimeDomainAllocationList {
+                      {
+                        mappingType typeA,
+                        startSymbolAndLength 40
+                      },
+                      {
+                        mappingType typeA,
+                        startSymbolAndLength 57
+                      }
+                    }
+                  }
+                },
+                bcch-Config {
+                  modificationPeriodCoeff n4
+                },
+                pcch-Config {
+                  defaultPagingCycle rf128,
+                  nAndPagingFrameOffset oneT: NULL,
+                  ns one
+                }
+              },
+              uplinkConfigCommon {
+                frequencyInfoUL {
+                  scs-SpecificCarrierList {
+                    {
+                      offsetToCarrier 0,
+                      subcarrierSpacing kHz30,
+                      carrierBandwidth 51
+                    }
+                  }
+                },
+                initialUplinkBWP {
+                  genericParameters {
+                    locationAndBandwidth 13750,
+                    subcarrierSpacing kHz30
+                  },
+                  rach-ConfigCommon setup: {
+                    rach-ConfigGeneric {
+                      prach-ConfigurationIndex 160,
+                      msg1-FDM one,
+                      msg1-FrequencyStart 3,
+                      zeroCorrelationZoneConfig 15,
+                      preambleReceivedTargetPower -110,
+                      preambleTransMax n7,
+                      powerRampingStep dB4,
+                      ra-ResponseWindow sl20
+                    },
+                    ssb-perRACH-OccasionAndCB-PreamblesPerSSB one: n8,
+                    ra-ContentionResolutionTimer sf64,
+                    prach-RootSequenceIndex l139: 1,
+                    msg1-SubcarrierSpacing kHz30,
+                    restrictedSetConfig unrestrictedSet
+                  },
+                  pusch-ConfigCommon setup: {
+                    pusch-TimeDomainAllocationList {
+                      {
+                        k2 7,
+                        mappingType typeA,
+                        startSymbolAndLength 27
+                      },
+                      {
+                        k2 4,
+                        mappingType typeA,
+                        startSymbolAndLength 27
+                      },
+                      {
+                        k2 2,
+                        mappingType typeA,
+                        startSymbolAndLength 27
+                      }
+                    },
+                    p0-NominalWithGrant -84
+                  },
+                  pucch-ConfigCommon setup: {
+                    pucch-ResourceCommon 11,
+                    pucch-GroupHopping neither,
+                    p0-nominal -90
+                  }
+                },
+                timeAlignmentTimerCommon infinity
+              },
+              ssb-PositionsInBurst {
+                inOneGroup '80'H
+              },
+              ssb-PeriodicityServingCell ms20,
+              tdd-UL-DL-ConfigurationCommon {
+                referenceSubcarrierSpacing kHz30,
+                pattern1 {
+                  dl-UL-TransmissionPeriodicity ms5,
+                  nrofDownlinkSlots 7,
+                  nrofDownlinkSymbols 6,
+                  nrofUplinkSlots 2,
+                  nrofUplinkSymbols 4
+                }
+              },
+              ss-PBCH-BlockPower -42
+            },
+            ue-TimersAndConstants {
+              t300 ms1000,
+              t301 ms1000,
+              t310 ms1000,
+              n310 n1,
+              t311 ms30000,
+              n311 n1,
+              t319 ms1000
+            }
+          }
+        }
+
+13:20:45.637 [PHY] DL    - 01 ffff   736.0 PDSCH: harq=si prb=0:7 symb=2:12 CW0: tb_len=84 mod=2 rv_idx=0 cr=0.44

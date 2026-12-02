@@ -330,6 +330,31 @@ impl BstConfig {
                     json_path: "message.c1.systemInformationBlockType1.servingCellConfigCommon.uplinkConfigCommon.frequencyInfoUL.scs-SpecificCarrierList[0].carrierBandwidth".to_string(),
                     unit: Some("RB".to_string()),
                 },
+                FieldMapping {
+                    display_name: "TDD dl-UL-TransmissionPeriodicity".to_string(),
+                    json_path: "message.c1.systemInformationBlockType1.servingCellConfigCommon.tdd-UL-DL-ConfigurationCommon.pattern1.dl-UL-TransmissionPeriodicity".to_string(),
+                    unit: None,
+                },
+                FieldMapping {
+                    display_name: "TDD nrofDownlinkSlots".to_string(),
+                    json_path: "message.c1.systemInformationBlockType1.servingCellConfigCommon.tdd-UL-DL-ConfigurationCommon.pattern1.nrofDownlinkSlots".to_string(),
+                    unit: None,
+                },
+                FieldMapping {
+                    display_name: "TDD nrofDownlinkSymbols".to_string(),
+                    json_path: "message.c1.systemInformationBlockType1.servingCellConfigCommon.tdd-UL-DL-ConfigurationCommon.pattern1.nrofDownlinkSymbols".to_string(),
+                    unit: None,
+                },
+                FieldMapping {
+                    display_name: "TDD nrofUplinkSlots".to_string(),
+                    json_path: "message.c1.systemInformationBlockType1.servingCellConfigCommon.tdd-UL-DL-ConfigurationCommon.pattern1.nrofUplinkSlots".to_string(),
+                    unit: None,
+                },
+                FieldMapping {
+                    display_name: "TDD nrofUplinkSymbols".to_string(),
+                    json_path: "message.c1.systemInformationBlockType1.servingCellConfigCommon.tdd-UL-DL-ConfigurationCommon.pattern1.nrofUplinkSymbols".to_string(),
+                    unit: None,
+                },
             ],
         });
 
@@ -427,7 +452,7 @@ impl BstConfig {
             _ => return,
         };
 
-        log::debug!("BstConfig: Processing RRC message: {}", canal_msg);
+        // log::debug!("BstConfig: Processing RRC message: {}", canal_msg);
 
         // Find matching configuration
         let config = self
@@ -488,7 +513,7 @@ impl BstConfig {
                 log::warn!("BstConfig: Failed to parse ASN.1 to JSON for {}", canal_msg);
             }
         } else {
-            log::debug!("BstConfig: No config found for message: {}", canal_msg);
+            // log::debug!("BstConfig: No config found for message: {}", canal_msg);
         }
         // If no matching config found, keep the previous fields displayed
     }
