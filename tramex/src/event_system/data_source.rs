@@ -48,22 +48,21 @@ pub enum FileLoadingStrategy {
     },
 }
 
+/// Events and errors received together during one poll of a data source.
+#[derive(Default)]
+pub struct PollBatch {
+    /// Successfully decoded traces, in arrival order.
+    pub events: Vec<Trace>,
+    /// Errors encountered while receiving or decoding traces.
+    pub errors: Vec<TramexError>,
+}
+
 /// Trait for different data sources (File, WebSocket, etc.)
 /// threaded version, enable poll on UI render loop
 #[cfg(not(target_arch = "wasm32"))]
 pub trait DataSource: Send {
-    /// Poll for new events (non-blocking)
-    ///
-    /// - WebSocket: returns received messages
-    /// - File: returns empty (unless progressive loading)
-    ///
-    /// # Returns
-    /// Vector of new events or errors
-    ///
-    /// # Errors
-    ///
-    /// Can produce error
-    fn poll(&mut self) -> Result<Vec<Trace>, Vec<TramexError>>;
+    /// Poll for events and errors without blocking.
+    fn poll(&mut self) -> PollBatch;
 
     /// Request more data
     ///
@@ -131,8 +130,8 @@ pub trait DataSource: Send {
 /// Single threaded version
 #[cfg(target_arch = "wasm32")]
 pub trait DataSource {
-    /// Poll for new events (non-blocking)
-    fn poll(&mut self) -> Result<Vec<Trace>, Vec<TramexError>>;
+    /// Poll for events and errors without blocking.
+    fn poll(&mut self) -> PollBatch;
 
     /// Request more data
     fn request_more(&mut self, layers: &Layers) -> Result<(), Vec<TramexError>>;

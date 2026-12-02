@@ -120,7 +120,7 @@ impl OneLog {
             Layer::PHY => PHYParser::parse_layer(&header, &self.data),
             _ => BasicParser::parse_layer(&header, &self.data),
         }
-        .map_err(|e| tramex_error!(e.message, crate::errors::ErrorCode::ParsingLayerNotImplemented))?;
+        .map_err(|e| tramex_error!(e.message, crate::errors::ErrorCode::WebSocketErrorDecodingMessage))?;
 
         Ok(build_trace(&header, additional_infos, &self.data))
     }

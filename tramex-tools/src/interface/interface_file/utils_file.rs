@@ -67,16 +67,15 @@ pub fn parse_one_block(lines: &[String], ix: &mut usize) -> Result<Trace, Tramex
     // 3. Parse the first line to determine the layer
     match lines_to_parse.first() {
         Some(first_line) => {
-            let parts: Vec<&str> = first_line.split_whitespace().collect();
-            if parts.is_empty() {
+            let Some(layer_tag) = first_line.split_whitespace().nth(1) else {
                 return Err(tramex_error!(
                     format!("Not enough parts in the line {:?} (line {})", first_line, copy_ix as u64 + 1),
                     ErrorCode::FileParsing
                 ));
-            }
+            };
 
             // Determine layer from [LAYER] tag
-            let res_layer = Layer::from_str(parts[1].trim_start_matches('[').trim_end_matches(']'));
+            let res_layer = Layer::from_str(layer_tag.trim_start_matches('[').trim_end_matches(']'));
 
             // 4. Parse the trace
             match res_layer {
@@ -90,7 +89,7 @@ pub fn parse_one_block(lines: &[String], ix: &mut usize) -> Result<Trace, Tramex
                     return Err(tramex_error!(
                         format!(
                             "Unknown message type {:?} in {:?} (line {})",
-                            parts[1],
+                            layer_tag,
                             first_line,
                             copy_ix + 1
                         ),

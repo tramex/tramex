@@ -122,20 +122,12 @@ impl Application {
     ///
     /// Should be called every frame
     pub fn update(&mut self) -> Result<(), Vec<TramexError>> {
-        let mut errors = Vec::new();
-
-        // 1. Poll for new events (separate scope to drop borrow)
-        let new_events = if let Some(source) = &mut self.data_source {
-            match source.poll() {
-                Ok(events) => events,
-                Err(e) => {
-                    errors.extend(e);
-                    Vec::new()
-                }
-            }
-        } else {
-            Vec::new()
-        };
+        // 1. Poll for both events and errors before processing either.
+        let batch = self
+            .data_source
+            .as_mut()
+            .map_or_else(Default::default, |source| source.poll());
+        let mut errors = batch.errors;
 
         // 2. Sync metadata from data source if changed
         let new_meta = self
@@ -151,9 +143,9 @@ impl Application {
         }
 
         // 3. Process new events (source borrow dropped)
-        if !new_events.is_empty() {
-            log::debug!("Application: Polled {} new events", new_events.len());
-            if let Err(e) = self.process_new_events(new_events) {
+        if !batch.events.is_empty() {
+            log::debug!("Application: Polled {} new events", batch.events.len());
+            if let Err(e) = self.process_new_events(batch.events) {
                 errors.extend(e);
             }
         }

@@ -1,9 +1,8 @@
 //! WebSocket data source implementation
 
-use super::data_source::{DataSource, DataSourceType};
+use super::data_source::{DataSource, DataSourceType, PollBatch};
 use std::any::Any;
 use tramex_tools::data::Data;
-use tramex_tools::data::Trace;
 use tramex_tools::errors::{ErrorCode, TramexError};
 use tramex_tools::interface::interface_types::InterfaceTrait;
 use tramex_tools::interface::layer::Layers;
@@ -69,13 +68,12 @@ impl WebSocketSource {
 }
 
 impl DataSource for WebSocketSource {
-    fn poll(&mut self) -> Result<Vec<Trace>, Vec<TramexError>> {
-        // Try to receive any incoming messages
-        self.temp_data.events.clear();
-        self.connection.try_recv(&mut self.temp_data)?;
-
-        // Extract and return the events
-        Ok(self.temp_data.events.clone())
+    fn poll(&mut self) -> PollBatch {
+        let errors = self.connection.try_recv(&mut self.temp_data).err().unwrap_or_default();
+        PollBatch {
+            events: std::mem::take(&mut self.temp_data.events),
+            errors,
+        }
     }
 
     fn request_more(&mut self, layers: &Layers) -> Result<(), Vec<TramexError>> {
@@ -137,5 +135,76 @@ impl DataSource for WebSocketSource {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use serde_json::Value;
+    use tungstenite::{Message, accept};
+
+    use super::*;
+    use crate::event_system::Application;
+
+    #[test]
+    fn update_keeps_valid_traces_and_reports_the_error_from_a_mixed_websocket_batch() {
+        #[cfg(feature = "tokio")]
+        let runtime = tokio::runtime::Runtime::new().expect("start Tokio runtime");
+        #[cfg(feature = "tokio")]
+        let _runtime_guard = runtime.enter();
+
+        let mut response: Value =
+            serde_json::from_str(include_str!("../../../tramex-tools/tests/ws_response.json")).expect("load fixture");
+        let phy = response["logs"][0].clone();
+        let rrc = response["logs"][3].clone();
+        let mut incomplete_rrc = rrc.clone();
+        incomplete_rrc["data"] = serde_json::json!([]);
+        response["logs"] = serde_json::json!([phy, incomplete_rrc, rrc]);
+
+        let timeout = Duration::from_secs(5);
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test WebSocket server");
+        let url = format!("ws://{}", listener.local_addr().expect("get test server address"));
+        let (finished, keep_open) = mpsc::channel();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept test client");
+            stream.set_read_timeout(Some(timeout)).expect("set read timeout");
+            stream.set_write_timeout(Some(timeout)).expect("set write timeout");
+            let mut socket = accept(stream).expect("perform WebSocket handshake");
+            socket.send(Message::Text(response.to_string())).expect("send mixed batch");
+            // Keep the connection open so a close event cannot be confused with the decoding error.
+            keep_open.recv_timeout(timeout).expect("client consumes mixed batch");
+        });
+
+        let mut source = WebSocketSource::connect(url, || {}).expect("connect test WebSocket source");
+        source.toggle_auto_loading();
+        let mut app = Application::new();
+        app.set_data_source(Box::new(source));
+
+        let deadline = Instant::now() + timeout;
+        let errors = loop {
+            if let Err(errors) = app.update() {
+                break errors;
+            }
+            assert!(Instant::now() < deadline, "no decoding error received from test server");
+            thread::sleep(Duration::from_millis(10));
+        };
+
+        assert_eq!(errors.len(), 1);
+        let timestamps: Vec<_> = app.events().iter().map(|trace| trace.timestamp).collect();
+        assert_eq!(timestamps, [1_785_487_689_385, 1_785_489_499_513]);
+        assert!(matches!(errors[0].get_code(), ErrorCode::WebSocketErrorDecodingMessage));
+        assert!(errors[0].message.contains("RRC: empty data lines"));
+        assert!(app.update().is_ok());
+        assert_eq!(app.event_count(), 2);
+
+        finished.send(()).expect("release test server");
+        server.join().expect("join test server");
     }
 }

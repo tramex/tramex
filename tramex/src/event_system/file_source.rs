@@ -1,6 +1,6 @@
 //! File data source implementation
 
-use super::data_source::{DataSource, DataSourceType};
+use super::data_source::{DataSource, DataSourceType, PollBatch};
 use std::any::Any;
 use std::path::PathBuf;
 use tramex_tools::data::Data;
@@ -57,13 +57,16 @@ impl FileSource {
 }
 
 impl DataSource for FileSource {
-    fn poll(&mut self) -> Result<Vec<Trace>, Vec<TramexError>> {
+    fn poll(&mut self) -> PollBatch {
         // Return any events loaded by request_more()
         let count = self.pending_events.len();
         if count > 0 {
             log::debug!("FileSource: poll returning {} events", count);
         }
-        Ok(std::mem::take(&mut self.pending_events))
+        PollBatch {
+            events: std::mem::take(&mut self.pending_events),
+            errors: Vec::new(),
+        }
     }
 
     fn request_more(&mut self, _layers: &Layers) -> Result<(), Vec<TramexError>> {
@@ -166,6 +169,7 @@ impl DataSource for FileSource {
 mod tests {
     #![allow(clippy::missing_panics_doc)]
     use super::*;
+    use tramex_tools::errors::ErrorCode;
 
     #[test]
     fn request_more_keeps_parsed_events_when_a_block_fails() {
@@ -179,7 +183,28 @@ mod tests {
         let mut source = FileSource::from_file(file);
 
         assert!(source.request_more(&Layers::default()).is_err());
-        let events = source.poll().unwrap_or_default();
-        assert_eq!(events.len(), 2);
+        assert_eq!(source.poll().events.len(), 2);
+    }
+
+    #[test]
+    fn request_more_reports_a_truncated_header_and_continues_importing() {
+        let content = "\
+# Example capture
+10:32:20.000 [RRC] DL 0001 01 CCCH-NR: RRC setup
+10:32:20.001
+10:32:20.002 [RRC] UL 0001 01 DCCH-NR: RRC setup complete
+";
+        let file = File::new(PathBuf::from("test.log"), content.to_string());
+        let mut source = FileSource::from_file(file);
+
+        let errors = source
+            .request_more(&Layers::default())
+            .expect_err("report the truncated header");
+        assert_eq!(errors.len(), 1);
+        assert!(matches!(errors[0].get_code(), ErrorCode::FileParsing));
+        assert!(errors[0].message.ends_with("(line 3)"));
+
+        let timestamps: Vec<_> = source.poll().events.into_iter().map(|trace| trace.timestamp).collect();
+        assert_eq!(timestamps, [37_940_000, 37_940_002]);
     }
 }
