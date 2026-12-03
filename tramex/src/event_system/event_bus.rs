@@ -55,6 +55,9 @@ pub trait EventSubscriber: Send {
     /// This is where panels should extract and process event data
     fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext);
 
+    /// Called once per batch when previously added events acquire new parents.
+    fn on_associations_updated(&mut self, _indices: &[usize], _context: &EventContext) {}
+
     /// Called when user navigates to focus on a specific event
     /// This is for UI updates like scrolling, highlighting, etc.
     fn on_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext);
@@ -119,6 +122,15 @@ impl EventBus {
     pub fn notify_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
         for subscriber in &mut self.subscribers {
             subscriber.on_event_added(event, index, context);
+        }
+    }
+
+    /// Notify subscribers about new parent links on previously announced events.
+    pub(crate) fn notify_associations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        if !indices.is_empty() {
+            for subscriber in &mut self.subscribers {
+                subscriber.on_associations_updated(indices, context);
+            }
         }
     }
 

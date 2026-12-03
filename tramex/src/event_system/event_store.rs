@@ -150,19 +150,37 @@ impl EventStore {
     /// * `rules` - The association rules to use
     /// * `batch_start` - Start index of the new batch (lookback is applied automatically)
     pub fn compute_associations(&mut self, rules: &AssociationRules, batch_start: usize) {
+        self.update_associations(rules, batch_start);
+    }
+
+    /// Return the indices of previously loaded traces that acquired a new parent.
+    pub(crate) fn update_associations(&mut self, rules: &AssociationRules, batch_start: usize) -> Vec<usize> {
         use tramex_tools::interface::association::ASSOCIATION_LOOKBACK_WINDOW;
 
         // Apply lookback to catch cross-batch relationships
         let lookback = rules.max_window_size().max(ASSOCIATION_LOOKBACK_WINDOW);
         let start_index = batch_start.saturating_sub(lookback);
 
-        tramex_tools::interface::association::compute_associations(&mut self.events, rules, start_index);
+        let mut updated = Vec::new();
+        tramex_tools::interface::association::compute_associations_with_updates(
+            &mut self.events,
+            rules,
+            start_index,
+            |child| {
+                if child < batch_start {
+                    updated.push(child);
+                }
+            },
+        );
+        updated.sort_unstable();
+        updated.dedup();
         log::debug!(
             "EventStore: Computed associations from index {} (batch_start={}, lookback={})",
             start_index,
             batch_start,
             lookback
         );
+        updated
     }
 }
 

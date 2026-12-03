@@ -399,6 +399,7 @@ mod tests {
             layer: Layer::RRC,
             direction: Direction::DL,
             ue_id: None,
+            cell: None,
             additional_infos: AdditionalInfos::RRCInfos(RRCInfos {
                 direction: Direction::DL,
                 canal: "DCCH-NR".to_string(),

@@ -162,6 +162,9 @@ impl FileParser for PHYParser {
     }
 
     fn parse(lines: &[String]) -> Result<Trace, ParsingError> {
+        let first_line = lines
+            .first()
+            .ok_or_else(|| ParsingError::new("PHY parser received empty lines".into(), 0))?;
         let additional_infos = match Self::parse_additional_infos(lines) {
             Ok(m) => m,
             Err(e) => {
@@ -174,19 +177,15 @@ impl FileParser for PHYParser {
         let binary = extract_binary_from_lines(lines);
 
         // Parse timestamp from first line
-        let timestamp = if let Some(first_line) = lines.first() {
-            super::parse_timestamp(first_line)?
-        } else {
-            0
-        };
-
-        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &Layer::PHY);
+        let timestamp = super::parse_timestamp(first_line)?;
+        let (direction, ue_id, cell) = super::parse_file_radio_header(first_line.split_whitespace(), &Layer::PHY);
 
         let trace = Trace {
             timestamp,
             layer: Layer::PHY,
             direction,
             ue_id,
+            cell,
             additional_infos,
             text: Some(text),
             binary,
@@ -568,6 +567,12 @@ fn parse_symb(line: &str) -> Option<(u8, u8)> {
 mod tests {
     #![allow(clippy::missing_panics_doc)]
     use super::*;
+
+    #[test]
+    fn empty_file_trace_returns_a_parsing_error() {
+        let error = PHYParser::parse(&[]).unwrap_err();
+        assert_eq!(error.line_idx, 0);
+    }
 
     #[test]
     fn test_parse_5g_pdsch() {

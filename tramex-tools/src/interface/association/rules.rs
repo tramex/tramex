@@ -545,6 +545,12 @@ impl AssociationRule for ToPhyRule {
             return false;
         }
 
+        if let (Some(trace_cell), Some(candidate_cell)) = (trace.cell, candidate.cell)
+            && trace_cell != candidate_cell
+        {
+            return false;
+        }
+
         // RRC broadcast (SIBs on BCCH; MIB already excluded by applies_to) is carried by
         // a harq=si PDSCH.
         if let AdditionalInfos::RRCInfos(rrc) = &trace.additional_infos

@@ -63,7 +63,7 @@ impl ParsedHeader {
         let layer = Layer::from_str(parts[1].trim_start_matches('[').trim_end_matches(']'))
             .map_err(|_| ParsingError::new(format!("Unknown layer: {}", parts[1]), 0))?;
 
-        let direction = Direction::from_str(parts[2]).unwrap_or(Direction::NA);
+        let (direction, ue_id, cell) = parse_file_radio_header(parts.iter().copied(), &layer);
 
         // For NGAP/GTPU, extract connection_info from the parts
         let connection_info = match layer {
@@ -88,8 +88,8 @@ impl ParsedHeader {
             timestamp,
             layer,
             direction,
-            ue_id: None,
-            cell: None,
+            ue_id,
+            cell,
             rnti: None,
             frame: None,
             slot: None,
@@ -199,18 +199,28 @@ pub fn extract_file_payload(first_line: &str, layer: &Layer) -> String {
 /// The ue_id is only extracted for layers that carry one
 /// (PHY, MAC, RLC, PDCP, RRC, NAS); other layers return None.
 pub fn parse_file_direction_and_ue(first_line: &str, layer: &Layer) -> (Direction, Option<u64>) {
-    let parts: Vec<&str> = first_line.split_whitespace().collect();
-    let direction = parts
-        .get(2)
-        .map(|s| Direction::from_str(s).unwrap_or(Direction::NA))
-        .unwrap_or(Direction::NA);
-    let ue_id = match layer {
-        Layer::PHY | Layer::MAC | Layer::RLC | Layer::PDCP | Layer::RRC | Layer::NAS => {
-            parts.get(3).and_then(|s| u64::from_str_radix(s, 16).ok())
-        }
-        _ => None,
-    };
+    let (direction, ue_id, _) = parse_file_radio_header(first_line.split_whitespace(), layer);
     (direction, ue_id)
+}
+
+/// Read direction, UE identifier and cell identifier from a file-log header.
+fn parse_file_radio_header<'a>(
+    mut parts: impl Iterator<Item = &'a str>,
+    layer: &Layer,
+) -> (Direction, Option<u64>, Option<u64>) {
+    let direction = parts
+        .nth(2)
+        .and_then(|value| Direction::from_str(value).ok())
+        .unwrap_or(Direction::NA);
+    let parse_id = |value| u64::from_str_radix(value, 16).ok();
+    let (ue_id, cell) = match layer {
+        Layer::PHY | Layer::MAC | Layer::RLC | Layer::PDCP | Layer::RRC => {
+            (parts.next().and_then(parse_id), parts.next().and_then(parse_id))
+        }
+        Layer::NAS => (parts.next().and_then(parse_id), None),
+        _ => (None, None),
+    };
+    (direction, ue_id, cell)
 }
 
 /// Build a Trace from a ParsedHeader, AdditionalInfos, and data lines.
@@ -223,6 +233,7 @@ pub fn build_trace(header: &ParsedHeader, additional_infos: AdditionalInfos, dat
         layer: header.layer.clone(),
         direction: header.direction.clone(),
         ue_id: header.ue_id,
+        cell: header.cell,
         additional_infos,
         text: Some(data_lines.to_vec()),
         binary,

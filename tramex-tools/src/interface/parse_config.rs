@@ -129,7 +129,7 @@ impl FileMetadata {
 
                 // Parse dl_mu for N_slots_per_subframe = 2^dl_mu
                 metadata.dl_mu = Self::extract_value(trimmed, "dl_mu=").and_then(|value| value.parse().ok());
-                
+
                 // Parse IO mode
                 if let Some(dl_layers) = Self::extract_value(trimmed, "n_layer_dl=")
                     && let Some(ul_layers) = Self::extract_value(trimmed, "n_layer_ul=")

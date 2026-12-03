@@ -166,13 +166,14 @@ impl FileParser for GTPUParser {
             0
         };
 
-        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &Layer::GTPU);
+        let (direction, ue_id, cell) = super::parse_file_radio_header(lines[0].split_whitespace(), &Layer::GTPU);
 
         let trace = Trace {
             timestamp,
             layer: Layer::GTPU,
             direction,
             ue_id,
+            cell,
             additional_infos,
             text: Some(text),
             binary,

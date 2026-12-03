@@ -81,13 +81,14 @@ impl FileParser for RRCParser {
             0
         };
 
-        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &Layer::RRC);
+        let (direction, ue_id, cell) = super::parse_file_radio_header(lines[0].split_whitespace(), &Layer::RRC);
 
         let trace = Trace {
             timestamp,
             layer: Layer::RRC,
             direction,
             ue_id,
+            cell,
             additional_infos: mtype,
             text: Some(text),
             binary,

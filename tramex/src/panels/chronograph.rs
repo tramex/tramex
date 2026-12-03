@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use tramex_tools::{
     data::{Data, Trace},
     errors::TramexError,
-    interface::{association::ASSOCIATION_LOOKBACK_WINDOW, layer::Layer, types::Direction},
+    interface::{layer::Layer, types::Direction},
 };
 
 /// Hardware element in the chronograph
@@ -459,23 +459,17 @@ impl EventSubscriber for Chronograph {
 
     fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
 
-    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
-        // Late associations: a DL trace at the end of a batch only gets its PHY
-        // parent once the next batch is processed. Refresh recent arrows that are
-        // still missing their carrier's frame:slot.
-        for arrow in self
-            .arrows
-            .iter_mut()
-            .rev()
-            .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
-        {
-            if arrow.frame_slot.is_none()
-                && let Some(t) = context.all_events.get(arrow.trace_index)
+    fn on_associations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        for &index in indices {
+            if let Ok(position) = self.arrows.binary_search_by_key(&index, |arrow| arrow.trace_index)
+                && let Some(event) = context.all_events.get(index)
             {
-                arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+                self.arrows[position].frame_slot = crate::panels::phy_frame_slot(event, context.all_events);
             }
         }
+    }
 
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // When a new event is added, create an arrow for it
         if let Some(arrow) = MessageArrow::from_trace(event, index, context.all_events) {
             // Check if arrow already exists (avoid duplicates when changing filters)

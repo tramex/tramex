@@ -32,13 +32,14 @@ impl BasicParser {
             0
         };
 
-        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &layer);
+        let (direction, ue_id, cell) = super::parse_file_radio_header(lines[0].split_whitespace(), &layer);
 
         let trace = Trace {
             timestamp,
             layer,
             direction,
             ue_id,
+            cell,
             additional_infos: AdditionalInfos::None,
             text: Some(text),
             binary,

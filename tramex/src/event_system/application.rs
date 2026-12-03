@@ -128,13 +128,7 @@ impl Application {
 
         // 1. Poll for new events (separate scope to drop borrow)
         let new_events = if let Some(source) = &mut self.data_source {
-            match source.poll() {
-                Ok(events) => events,
-                Err(e) => {
-                    errors.extend(e);
-                    Vec::new()
-                }
-            }
+            source.poll_with_errors(&mut errors)
         } else {
             Vec::new()
         };
@@ -190,8 +184,7 @@ impl Application {
         let range = self.event_store.add_events(new_events);
 
         // Compute associations for the new batch (with lookback for cross-batch relationships)
-        let batch_start = range.start;
-        self.event_store.compute_associations(&self.association_rules, batch_start);
+        let updated = self.event_store.update_associations(&self.association_rules, range.start);
 
         // Create context for subscribers
         let context = EventContext {
@@ -207,6 +200,7 @@ impl Application {
                 self.event_bus.notify_event_added(event, index, &context);
             }
         }
+        self.event_bus.notify_associations_updated(&updated, &context);
 
         // For auto-loading sources, automatically navigate to the last event
         if let Some(source) = &self.data_source

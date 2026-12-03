@@ -189,6 +189,9 @@ pub struct Trace {
     /// UE identifier parsed from the trace header (None when the trace carries no UE id).
     pub ue_id: Option<u64>,
 
+    /// Cell identifier, when present in the trace header.
+    pub cell: Option<u64>,
+
     /// Additional layer-specific information.
     pub additional_infos: AdditionalInfos,
 

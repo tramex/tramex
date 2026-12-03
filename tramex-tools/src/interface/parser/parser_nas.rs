@@ -83,13 +83,14 @@ impl FileParser for NASParser {
             0
         };
 
-        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &Layer::NAS);
+        let (direction, ue_id, cell) = super::parse_file_radio_header(lines[0].split_whitespace(), &Layer::NAS);
 
         let trace = Trace {
             timestamp,
             layer: Layer::NAS,
             direction,
             ue_id,
+            cell,
             additional_infos,
             text: Some(text),
             binary,

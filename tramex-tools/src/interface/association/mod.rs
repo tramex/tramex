@@ -29,6 +29,16 @@ pub const ASSOCIATION_LOOKBACK_WINDOW: usize = 32;
 /// When processing new batches, pass `start_index = max(0, new_batch_start - LOOKBACK_WINDOW)`
 /// to handle cases where parent/child relationships span across batches.
 pub fn compute_associations(events: &mut [Trace], rules: &AssociationRules, start_index: usize) {
+    compute_associations_with_updates(events, rules, start_index, |_| {});
+}
+
+/// Compute associations and report each child index whose parent links grew.
+pub fn compute_associations_with_updates(
+    events: &mut [Trace],
+    rules: &AssociationRules,
+    start_index: usize,
+    mut on_parent_added: impl FnMut(usize),
+) {
     let trace_count = events.len();
 
     for index in start_index..trace_count {
@@ -68,24 +78,17 @@ pub fn compute_associations(events: &mut [Trace], rules: &AssociationRules, star
 
             // If found, set parent/child based on rule's direction
             if let AssociationStatus::Found(target_indices) = status {
-                for &target_idx in &target_indices {
-                    if rule.source_is_child() {
-                        // Source is child, target is parent (e.g., NAS→RRC)
-                        if let Some(trace) = events.get_mut(index) {
-                            trace.relation.add_parent(target_idx);
-                        }
-                        if let Some(target_trace) = events.get_mut(target_idx) {
-                            target_trace.relation.add_child(index);
-                        }
+                for target_idx in target_indices {
+                    let (child, parent) = if rule.source_is_child() {
+                        (index, target_idx)
                     } else {
-                        // Source is parent, target is child (e.g., NGAP→NAS)
-                        if let Some(trace) = events.get_mut(index) {
-                            trace.relation.add_child(target_idx);
-                        }
-                        if let Some(target_trace) = events.get_mut(target_idx) {
-                            target_trace.relation.add_parent(index);
-                        }
+                        (target_idx, index)
+                    };
+                    let relation = &mut events[child].relation;
+                    if !relation.parent.contains(parent) && relation.add_parent(parent) {
+                        on_parent_added(child);
                     }
+                    events[parent].relation.add_child(child);
                 }
                 found = true;
                 // Don't break - continue to run other rules for additional associations

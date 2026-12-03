@@ -70,13 +70,12 @@ impl WebSocketSource {
 
 impl DataSource for WebSocketSource {
     fn poll(&mut self) -> Result<Vec<Trace>, Vec<TramexError>> {
-        // Try to receive any incoming messages. On error, the traces that did
-        // parse stay in temp_data and are returned by the next poll instead of
-        // being dropped with the whole response.
         self.connection.try_recv(&mut self.temp_data)?;
-
-        // Extract and return the events
         Ok(std::mem::take(&mut self.temp_data.events))
+    }
+
+    fn poll_with_errors(&mut self, errors: &mut Vec<TramexError>) -> Vec<Trace> {
+        self.connection.poll(&mut self.temp_data, errors)
     }
 
     fn request_more(&mut self, layers: &Layers) -> Result<(), Vec<TramexError>> {

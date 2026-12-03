@@ -6,7 +6,10 @@ use std::vec;
 use crate::interface::interface_types::InterfaceTrait;
 use crate::interface::types::BaseMessage;
 use crate::tramex_error;
-use crate::{data::Data, errors::TramexError};
+use crate::{
+    data::{Data, Trace},
+    errors::TramexError,
+};
 
 use crate::interface::onelog::OneLog;
 use crate::interface::{layer::Layer, layer::Layers, log_get::LogGet, parse_config::FileMetadata, types::RawWebSocketLog};
@@ -54,6 +57,14 @@ pub struct WsConnection {
 }
 
 impl WsConnection {
+    /// Return all currently available traces and append any diagnostics from their responses.
+    pub fn poll(&mut self, data: &mut Data, errors: &mut Vec<TramexError>) -> Vec<Trace> {
+        if let Err(mut diagnostics) = self.try_recv(data) {
+            errors.append(&mut diagnostics);
+        }
+        std::mem::take(&mut data.events)
+    }
+
     /// Create a new WsConnection
     pub fn new(ws_sender: WsSender, ws_receiver: WsReceiver) -> Self {
         log::info!("🔌 WsConnection::new() - creating connection (connecting=true, available=false)");
@@ -212,6 +223,7 @@ impl WsConnection {
     /// # Errors
     /// Return an error if the data is not received correctly
     pub fn try_recv(&mut self, data: &mut Data) -> Result<(), Vec<TramexError>> {
+        let mut errors = Vec::new();
         while let Some(event) = self.ws_receiver.try_recv() {
             log::debug!(
                 "🔵 WsConnection::try_recv() - event received, current state: connecting={}, available={}",
@@ -227,21 +239,23 @@ impl WsConnection {
                     }
                     match msg {
                         WsMessage::Text(event_text) => {
-                            self.handle_text(&event_text, data)?;
+                            if let Err(mut diagnostics) = self.handle_text(&event_text, data) {
+                                errors.append(&mut diagnostics);
+                            }
                         }
                         WsMessage::Unknown(str_error) => {
                             log::error!("Unknown message: {}", preview(&str_error, 300));
-                            return Err(vec![tramex_error!(
+                            errors.push(tramex_error!(
                                 str_error,
                                 crate::errors::ErrorCode::WebSocketUnknownMessageReceived
-                            )]);
+                            ));
                         }
                         WsMessage::Binary(bin) => {
                             log::error!("Unknown binary message ({} bytes)", bin.len());
-                            return Err(vec![tramex_error!(
+                            errors.push(tramex_error!(
                                 format!("Unknown binary message: {} bytes", bin.len()),
                                 crate::errors::ErrorCode::WebSocketUnknownBinaryMessageReceived
-                            )]);
+                            ));
                         }
                         _ => {
                             log::debug!("Received Ping-Pong")
@@ -257,10 +271,11 @@ impl WsConnection {
                     log::warn!("⚠️ WsEvent::Closed - connection closed. Setting connecting=false, available=false");
                     self.available = false;
                     self.connecting = false;
-                    return Err(vec![tramex_error!(
+                    errors.push(tramex_error!(
                         "WebSocket closed".to_string(),
                         crate::errors::ErrorCode::WebSocketClosed
-                    )]);
+                    ));
+                    break;
                 }
                 WsEvent::Error(str_err) => {
                     log::error!(
@@ -269,11 +284,12 @@ impl WsConnection {
                     );
                     self.available = false;
                     self.connecting = false;
-                    return Err(vec![tramex_error!(str_err, crate::errors::ErrorCode::WebSocketError)]);
+                    errors.push(tramex_error!(str_err, crate::errors::ErrorCode::WebSocketError));
+                    break;
                 }
             }
         }
-        Ok(())
+        if errors.is_empty() { Ok(()) } else { Err(errors) }
     }
 }
 
@@ -452,6 +468,38 @@ mod tests {
         assert_eq!(errors.len(), 1);
         assert!(errors[0].message.contains("1 of 3"));
         assert!(errors[0].message.contains("idx=7"));
+    }
+
+    #[cfg(all(not(feature = "tokio"), not(target_arch = "wasm32")))]
+    #[test]
+    fn consecutive_mixed_responses_deliver_valid_traces_and_diagnostics() {
+        use std::ops::ControlFlow;
+
+        // The sender fails URL parsing on its own callback. Incoming frames use the test receiver.
+        let sender = ewebsock::ws_connect(
+            "invalid URL".into(),
+            Default::default(),
+            Box::new(|_| ControlFlow::Continue(())),
+        )
+        .unwrap();
+        let (receiver, enqueue) = WsReceiver::new();
+        let mut connection = WsConnection::new(sender, receiver);
+        let bad = r#"{"data": ["x"], "src": "UNKNOWN", "idx": 7, "timestamp": 1, "layer": "RRC"}"#;
+        for valid in [VALID_MAC, VALID_PHY] {
+            let response = make_response(&format!("{valid}, {bad}"));
+            assert!(enqueue(WsEvent::Message(WsMessage::Text(response.to_string()))).is_continue());
+        }
+
+        let mut data = Data::default();
+        let mut errors = Vec::new();
+        let traces = connection.poll(&mut data, &mut errors);
+        assert_eq!(errors.len(), 2);
+        assert_eq!(
+            traces.iter().map(|trace| trace.layer.clone()).collect::<Vec<_>>(),
+            [Layer::MAC, Layer::PHY]
+        );
+        assert!(connection.poll(&mut data, &mut errors).is_empty());
+        assert_eq!(errors.len(), 2);
     }
 
     #[test]

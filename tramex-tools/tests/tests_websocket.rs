@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod tests {
     use tramex_tools::data::AdditionalInfos;
+    use tramex_tools::interface::association::{AssociationRules, compute_associations};
     use tramex_tools::interface::parse_config::{FileMetadata, Technology};
     use tramex_tools::interface::parser::parser_phy::{PHYChannelData, PHYChannelType};
     use tramex_tools::interface::types::{Direction, WebSocketLog};
@@ -12,6 +13,29 @@ mod tests {
     fn load_fixture() -> WebSocketLog {
         let json = include_str!("ws_response.json");
         serde_json::from_str(json).expect("Failed to deserialize ws_response.json")
+    }
+
+    #[test]
+    fn phy_association_uses_the_cell_from_the_websocket_header() {
+        let response: WebSocketLog = serde_json::from_value(serde_json::json!({
+            "message": "log_get",
+            "time": 0.0,
+            "utc": 0.0,
+            "logs": [
+                {"data": ["LCID:4 len=58"], "src": "ENB", "idx": 1, "timestamp": 1,
+                 "layer": "MAC", "dir": "DL", "ue_id": 1, "cell": 1},
+                {"data": ["harq=0 prb=50 symb=1:13"], "src": "ENB", "idx": 2, "timestamp": 2,
+                 "layer": "PHY", "dir": "DL", "ue_id": 1, "cell": 2, "frame": 46, "slot": 2,
+                 "channel": "PDSCH"},
+                {"data": ["harq=0 prb=50 symb=1:13"], "src": "ENB", "idx": 3, "timestamp": 3,
+                 "layer": "PHY", "dir": "DL", "ue_id": 1, "cell": 1, "frame": 46, "slot": 1,
+                 "channel": "PDSCH"}
+            ]
+        }))
+        .unwrap();
+        let mut traces: Vec<_> = response.logs.iter().map(|log| log.extract_data().unwrap()).collect();
+        compute_associations(&mut traces, &AssociationRules::new(), 0);
+        assert_eq!(traces[0].relation.get_parent_index(), Some(2));
     }
 
     #[test]

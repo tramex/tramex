@@ -91,13 +91,14 @@ impl FileParser for NGAPParser {
             0
         };
 
-        let (direction, ue_id) = super::parse_file_direction_and_ue(&lines[0], &Layer::NGAP);
+        let (direction, ue_id, cell) = super::parse_file_radio_header(lines[0].split_whitespace(), &Layer::NGAP);
 
         let trace = Trace {
             timestamp,
             layer: Layer::NGAP,
             direction,
             ue_id,
+            cell,
             additional_infos,
             text: Some(text),
             binary,

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use tramex_tools::{
     data::Trace,
     errors::TramexError,
-    interface::{association::ASSOCIATION_LOOKBACK_WINDOW, layer::Layer, types::Direction},
+    interface::{layer::Layer, types::Direction},
 };
 
 /// Hardware element in the chronograph (only UE and BST for MAC/RLC/PDCP)
@@ -610,23 +610,17 @@ impl EventSubscriber for ChronographMac {
     }
     fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
 
-    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
-        // Late associations: a DL trace at the end of a batch only gets its PHY
-        // parent once the next batch is processed. Refresh recent arrows that are
-        // still missing their carrier's frame:slot.
-        for arrow in self
-            .arrows
-            .iter_mut()
-            .rev()
-            .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
-        {
-            if arrow.frame_slot.is_none()
-                && let Some(t) = context.all_events.get(arrow.trace_index)
+    fn on_associations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        for &index in indices {
+            if let Ok(position) = self.arrows.binary_search_by_key(&index, |arrow| arrow.trace_index)
+                && let Some(event) = context.all_events.get(index)
             {
-                arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+                self.arrows[position].frame_slot = crate::panels::phy_frame_slot(event, context.all_events);
             }
         }
+    }
 
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // When a new event is added, create an arrow for it
         if let Some(arrow) = MessageArrow::from_trace(event, index, context.all_events) {
             // Check if arrow already exists (avoid duplicates when changing filters)
@@ -736,5 +730,56 @@ impl EventSubscriber for ChronographMac {
 impl super::PanelView for ChronographMac {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_chronograph(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::event_system::EventStore;
+    use tramex_tools::interface::association::AssociationRules;
+    use tramex_tools::interface::layer::Layers;
+    use tramex_tools::interface::parse_config::FileMetadata;
+    use tramex_tools::interface::parser::{FileParser, parser_basic::BasicParser, parser_phy::PHYParser};
+
+    #[test]
+    fn late_phy_parent_refreshes_a_buffered_arrow_beyond_32_traces() {
+        let mac =
+            BasicParser::parse_with_layer(&["10:32:34.714 [MAC] DL 0001 01 LCID:4 len=58".into()], Layer::MAC).unwrap();
+        let filler = BasicParser::parse_with_layer(&["10:32:34.714 [SDAP] DL 0001 01 data".into()], Layer::SDAP).unwrap();
+        let phy =
+            PHYParser::parse(&["10:32:34.715 [PHY] DL 0001 01 4601 431.16 PDSCH: harq=0 prb=50 symb=1:13".into()]).unwrap();
+        let mut store = EventStore::new();
+        let rules = AssociationRules::with_windows(10, 64);
+        let layers = Layers::default();
+        let metadata = FileMetadata::default();
+        let mut chronograph = ChronographMac::new();
+        store.add_events(vec![mac]);
+        store.add_events(vec![filler; 39]);
+        assert!(store.update_associations(&rules, 0).is_empty());
+        let context = EventContext {
+            all_events: store.events(),
+            current_index: 0,
+            layers: &layers,
+            metadata: &metadata,
+        };
+        chronograph.on_event_added(&store.events()[0], 0, &context);
+        assert_eq!(chronograph.arrows[0].frame_slot, None);
+
+        let batch = store.add_events(vec![phy]);
+        assert_eq!(batch.start, 40);
+        let updated = store.update_associations(&rules, batch.start);
+        assert_eq!(updated, [0]);
+        let context = EventContext {
+            all_events: store.events(),
+            current_index: 0,
+            layers: &layers,
+            metadata: &metadata,
+        };
+        chronograph.on_event_added(&store.events()[40], 40, &context);
+        chronograph.on_associations_updated(&updated, &context);
+        assert_eq!(chronograph.arrows[0].frame_slot.as_deref(), Some("431:16"));
+        assert!(store.update_associations(&rules, batch.start).is_empty());
     }
 }

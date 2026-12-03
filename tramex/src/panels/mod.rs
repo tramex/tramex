@@ -89,6 +89,7 @@ mod tests {
             layer,
             direction: Direction::NA,
             ue_id: None,
+            cell: None,
             additional_infos,
             text: None,
             binary: None,

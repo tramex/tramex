@@ -65,6 +65,11 @@ pub trait DataSource: Send {
     /// Can produce error
     fn poll(&mut self) -> Result<Vec<Trace>, Vec<TramexError>>;
 
+    /// Poll for events, collecting diagnostics alongside any successful traces.
+    fn poll_with_errors(&mut self, errors: &mut Vec<TramexError>) -> Vec<Trace> {
+        collect_poll_result(self.poll(), errors)
+    }
+
     /// Request more data
     ///
     /// - WebSocket: sends log_get request
@@ -134,6 +139,11 @@ pub trait DataSource {
     /// Poll for new events (non-blocking)
     fn poll(&mut self) -> Result<Vec<Trace>, Vec<TramexError>>;
 
+    /// Poll for events, collecting diagnostics alongside any successful traces.
+    fn poll_with_errors(&mut self, errors: &mut Vec<TramexError>) -> Vec<Trace> {
+        collect_poll_result(self.poll(), errors)
+    }
+
     /// Request more data
     fn request_more(&mut self, layers: &Layers) -> Result<(), Vec<TramexError>>;
 
@@ -171,6 +181,14 @@ pub trait DataSource {
 
     /// Cast to Any for downcasting (mutable)
     fn as_any_mut(&mut self) -> &mut dyn Any;
+}
+
+/// Adapt a source that returns either traces or diagnostics.
+fn collect_poll_result(result: Result<Vec<Trace>, Vec<TramexError>>, errors: &mut Vec<TramexError>) -> Vec<Trace> {
+    result.unwrap_or_else(|mut diagnostics| {
+        errors.append(&mut diagnostics);
+        Vec::new()
+    })
 }
 
 /// Helper trait for downcasting
