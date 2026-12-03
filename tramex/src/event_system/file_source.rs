@@ -90,8 +90,8 @@ impl DataSource for FileSource {
         }
 
         // Update technology inference from metadata (File.get_more_data may update it)
-        if self.temp_data.metadata.technology != self.metadata.technology {
-            self.metadata.technology = self.temp_data.metadata.technology;
+        if self.temp_data.metadata != self.metadata {
+            self.metadata = self.temp_data.metadata.clone();
         }
 
         let batch_size = self.temp_data.events.len();

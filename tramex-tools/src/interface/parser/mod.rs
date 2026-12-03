@@ -194,6 +194,25 @@ pub fn extract_file_payload(first_line: &str, layer: &Layer) -> String {
     }
 }
 
+/// Parse the direction and UE id from the first line of a file-format trace.
+/// File format: "HH:MM:SS.mmm [LAYER] DIR ue_id ..." where ue_id is hex or "-".
+/// The ue_id is only extracted for layers that carry one
+/// (PHY, MAC, RLC, PDCP, RRC, NAS); other layers return None.
+pub fn parse_file_direction_and_ue(first_line: &str, layer: &Layer) -> (Direction, Option<u64>) {
+    let parts: Vec<&str> = first_line.split_whitespace().collect();
+    let direction = parts
+        .get(2)
+        .map(|s| Direction::from_str(s).unwrap_or(Direction::NA))
+        .unwrap_or(Direction::NA);
+    let ue_id = match layer {
+        Layer::PHY | Layer::MAC | Layer::RLC | Layer::PDCP | Layer::RRC | Layer::NAS => {
+            parts.get(3).and_then(|s| u64::from_str_radix(s, 16).ok())
+        }
+        _ => None,
+    };
+    (direction, ue_id)
+}
+
 /// Build a Trace from a ParsedHeader, AdditionalInfos, and data lines.
 /// This is the single assembly point used by both file and WebSocket paths.
 pub fn build_trace(header: &ParsedHeader, additional_infos: AdditionalInfos, data_lines: &[String]) -> Trace {
@@ -202,6 +221,8 @@ pub fn build_trace(header: &ParsedHeader, additional_infos: AdditionalInfos, dat
     Trace {
         timestamp: header.timestamp,
         layer: header.layer.clone(),
+        direction: header.direction.clone(),
+        ue_id: header.ue_id,
         additional_infos,
         text: Some(data_lines.to_vec()),
         binary,

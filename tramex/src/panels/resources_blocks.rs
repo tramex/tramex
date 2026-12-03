@@ -22,7 +22,7 @@ const DEFAULT_FRAME_PER_HFN: usize = 1024;
 const DEFAULT_SUBFRAME_PER_FRAME: usize = 10;
 
 /// Default slots per subframe
-const DEFAULT_SLOTS_PER_SUBFRAME: u8 = 2;
+const DEFAULT_SLOTS_PER_SUBFRAME: u8 = 2; // Use dl_mu from metadata
 
 /// Number of symbols per slot
 const SYMBOLS_PER_SLOT: usize = 14;
@@ -749,7 +749,8 @@ impl ResourceBlocks {
                     let slot_x = content_rect.left() + label_width + slot_rel_x;
                     let (y_top, y_height) = match focused_prb_range {
                         Some((prb_start, prb_end)) => {
-                            let top = content_rect.top() + header_height + prb_start as f32 * cell_size;
+                            let top_row = self.num_prbs.saturating_sub(prb_end.saturating_add(1));
+                            let top = content_rect.top() + header_height + top_row as f32 * cell_size;
                             let height = ((prb_end - prb_start + 1) as f32 * cell_size).max(cell_size);
                             (top, height)
                         }
@@ -803,8 +804,9 @@ impl ResourceBlocks {
                             // Compute once per slot, not per cell
                             let within_limits = self.is_slot_within_limits(slot.hfn, slot.frame_number, slot.slot_number);
 
-                            for prb in vis_start_prb..vis_end_prb {
-                                let y = grid_origin_y + (prb as f32 * cell_size);
+                            for row in vis_start_prb..vis_end_prb {
+                                let prb = self.num_prbs - 1 - row;
+                                let y = grid_origin_y + (row as f32 * cell_size);
                                 for symbol in 0..SYMBOLS_PER_SLOT {
                                     let x = slot_x + (symbol as f32 * cell_size);
                                     let cell_rect =
@@ -898,8 +900,9 @@ impl ResourceBlocks {
                         // Compute once per slot, not per PRB
                         let within_limits = self.is_slot_within_limits(slot.hfn, slot.frame_number, slot.slot_number);
 
-                        for prb in vis_start_prb..vis_end_prb {
-                            let y = grid_origin_y + (prb as f32 * cell_size);
+                        for row in vis_start_prb..vis_end_prb {
+                            let prb = self.num_prbs - 1 - row;
+                            let y = grid_origin_y + (row as f32 * cell_size);
                             let cell_rect =
                                 Rect::from_min_size(Pos2::new(slot_x, y), Vec2::new(cell_size - 1.0, cell_size - 1.0));
 
@@ -1248,8 +1251,9 @@ impl ResourceBlocks {
 
             let prb_label_x = visible_rect.left() + label_width / 2.0;
             let prb_origin_y = content_rect.top() + header_height + cell_size / 2.0;
-            for prb in vis_start_prb..vis_end_prb {
-                let y = prb_origin_y + (prb as f32 * cell_size);
+            for row in vis_start_prb..vis_end_prb {
+                let prb = self.num_prbs - 1 - row;
+                let y = prb_origin_y + (row as f32 * cell_size);
                 let is_focused_prb = focused_prb_range.is_some_and(|(s, e)| prb >= s && prb <= e);
                 if is_focused_prb {
                     let hl_rect = Rect::from_min_size(
@@ -1377,13 +1381,14 @@ impl EventSubscriber for ResourceBlocks {
         }
     }
 
-    fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
+    fn on_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // Track focused event for highlight
         self.focused_trace_index = Some(index);
 
-        // If focused event is a PHY trace, center the grid on it
-        if let AdditionalInfos::PHYInfos(phy_info) = &event.additional_infos {
-            self.focused_phy_info = Some(phy_info.clone());
+        // If the focused event is a PHY trace or is carried by one, center the grid on it
+        if let Some((phy_idx, phy)) = crate::panels::focus_phy(event, index, context.all_events) {
+            self.focused_trace_index = Some(phy_idx);
+            self.focused_phy_info = Some(phy.clone());
             self.scroll_pending = true;
 
             if let Some(event_global_slot) = self.focused_global_slot() {
@@ -1408,6 +1413,7 @@ impl EventSubscriber for ResourceBlocks {
         self.focused_phy_info = None;
         self.scroll_pending = false;
         self.num_prbs = DEFAULT_NUM_PRBS;
+        self.slots_per_subframe = DEFAULT_SLOTS_PER_SUBFRAME;
         self.start_slot = 0;
     }
 
@@ -1415,6 +1421,12 @@ impl EventSubscriber for ResourceBlocks {
         log::debug!("ResourceBlocks: Metadata changed, parsing SSB config");
         log::debug!("Metadata: {:?}", metadata);
         self.num_prbs = metadata.n_rb.map(|v| v as usize).unwrap_or(DEFAULT_NUM_PRBS);
+        self.slots_per_subframe = metadata
+            .dl_mu
+            .and_then(|mu| 1u8.checked_shl(u32::from(mu)))
+            .filter(|slots| slots.checked_mul(DEFAULT_SUBFRAME_PER_FRAME as u8).is_some())
+            .unwrap_or(DEFAULT_SLOTS_PER_SUBFRAME);
+        println!("slots_per_subframe: {}", self.slots_per_subframe);
         self.needs_rebuild = true;
         self.update_ssb_config_from_metadata(&metadata.ssb_info);
     }

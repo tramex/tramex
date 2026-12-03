@@ -37,38 +37,105 @@ impl TraceMatcher {
             return AssociationStatus::NotApplicable;
         }
 
+        if !rule.applies_to(source) {
+            return AssociationStatus::NotApplicable;
+        }
+
         let direction = rule.preferred_direction(source);
+        let mut steps = 0;
 
         // Search based on preferred direction
         match direction {
             SearchDirection::BackwardFirst => {
-                if let Some(idx) = Self::search_backward(source_index, events, source, rule, target_layer) {
+                if let Some(idx) = Self::search_backward(source_index, events, source, rule, target_layer, &mut steps) {
+                    // log::debug!(
+                    //     "Relative search {:?}->{:?}: source={} relative={} steps={} direction={:?}",
+                    //     source_layer,
+                    //     target_layer,
+                    //     source_index,
+                    //     idx,
+                    //     steps,
+                    //     direction
+                    // );
                     return AssociationStatus::Found(vec![idx]);
                 }
-                if let Some(idx) = Self::search_forward(source_index, events, source, rule, target_layer) {
+                if let Some(idx) = Self::search_forward(source_index, events, source, rule, target_layer, &mut steps) {
+                    // log::debug!(
+                    //     "Relative search {:?}->{:?}: source={} relative={} steps={} direction={:?}",
+                    //     source_layer,
+                    //     target_layer,
+                    //     source_index,
+                    //     idx,
+                    //     steps,
+                    //     direction
+                    // );
                     return AssociationStatus::Found(vec![idx]);
                 }
             }
             SearchDirection::ForwardFirst => {
-                if let Some(idx) = Self::search_forward(source_index, events, source, rule, target_layer) {
+                if let Some(idx) = Self::search_forward(source_index, events, source, rule, target_layer, &mut steps) {
+                    // log::debug!(
+                    //     "Relative search {:?}->{:?}: source={} relative={} steps={} direction={:?}",
+                    //     source_layer,
+                    //     target_layer,
+                    //     source_index,
+                    //     idx,
+                    //     steps,
+                    //     direction
+                    // );
                     return AssociationStatus::Found(vec![idx]);
                 }
-                if let Some(idx) = Self::search_backward(source_index, events, source, rule, target_layer) {
+                if let Some(idx) = Self::search_backward(source_index, events, source, rule, target_layer, &mut steps) {
+                    // log::debug!(
+                    //     "Relative search {:?}->{:?}: source={} relative={} steps={} direction={:?}",
+                    //     source_layer,
+                    //     target_layer,
+                    //     source_index,
+                    //     idx,
+                    //     steps,
+                    //     direction
+                    // );
                     return AssociationStatus::Found(vec![idx]);
                 }
             }
             SearchDirection::BackwardOnly => {
-                if let Some(idx) = Self::search_backward(source_index, events, source, rule, target_layer) {
+                if let Some(idx) = Self::search_backward(source_index, events, source, rule, target_layer, &mut steps) {
+                    // log::debug!(
+                    //     "Relative search {:?}->{:?}: source={} relative={} steps={} direction={:?}",
+                    //     source_layer,
+                    //     target_layer,
+                    //     source_index,
+                    //     idx,
+                    //     steps,
+                    //     direction
+                    // );
                     return AssociationStatus::Found(vec![idx]);
                 }
             }
             SearchDirection::ForwardOnly => {
-                if let Some(idx) = Self::search_forward(source_index, events, source, rule, target_layer) {
+                if let Some(idx) = Self::search_forward(source_index, events, source, rule, target_layer, &mut steps) {
+                    // log::debug!(
+                    //     "Relative search {:?}->{:?}: source={} relative={} steps={} direction={:?}",
+                    //     source_layer,
+                    //     target_layer,
+                    //     source_index,
+                    //     idx,
+                    //     steps,
+                    //     direction
+                    // );
                     return AssociationStatus::Found(vec![idx]);
                 }
             }
         }
 
+        log::debug!(
+            "Relative search {:?}->{:?}: source={} not found after steps={} direction={:?}",
+            source_layer,
+            target_layer,
+            source_index,
+            steps,
+            direction
+        );
         AssociationStatus::NotFound
     }
 
@@ -84,10 +151,12 @@ impl TraceMatcher {
         source: &Trace,
         rule: &dyn AssociationRule,
         target_layer: &Layer,
+        steps: &mut usize,
     ) -> Option<usize> {
         let window_size = rule.window_size();
         let start = index.saturating_sub(window_size);
         for idx in (start..index).rev() {
+            *steps += 1;
             let candidate = &events[idx];
 
             if &candidate.layer != target_layer {
@@ -108,10 +177,12 @@ impl TraceMatcher {
         source: &Trace,
         rule: &dyn AssociationRule,
         target_layer: &Layer,
+        steps: &mut usize,
     ) -> Option<usize> {
         let window_size = rule.window_size();
-        let end = (index + window_size + 1).min(events.len());
+        let end = index.saturating_add(window_size).saturating_add(1).min(events.len());
         for (idx, candidate) in events.iter().enumerate().take(end).skip(index + 1) {
+            *steps += 1;
             if &candidate.layer != target_layer {
                 continue;
             }
@@ -126,7 +197,19 @@ impl TraceMatcher {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::missing_panics_doc)]
     use super::*;
+
+    #[test]
+    fn configured_windows_are_used_by_each_rule() {
+        let rules = super::super::rules::AssociationRules::with_windows(17, 91);
+        assert_eq!(rules.max_window_size(), 91);
+        for layer in [Layer::NAS, Layer::NGAP, Layer::RRC, Layer::MAC, Layer::RLC, Layer::PDCP] {
+            for rule in rules.rules_for_layer(&layer) {
+                assert_eq!(rule.window_size(), if rule.target_layer() == Layer::PHY { 91 } else { 17 });
+            }
+        }
+    }
 
     #[test]
     fn test_search_direction_from_direction() {

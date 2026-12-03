@@ -153,14 +153,15 @@ impl EventStore {
         use tramex_tools::interface::association::ASSOCIATION_LOOKBACK_WINDOW;
 
         // Apply lookback to catch cross-batch relationships
-        let start_index = batch_start.saturating_sub(ASSOCIATION_LOOKBACK_WINDOW);
+        let lookback = rules.max_window_size().max(ASSOCIATION_LOOKBACK_WINDOW);
+        let start_index = batch_start.saturating_sub(lookback);
 
         tramex_tools::interface::association::compute_associations(&mut self.events, rules, start_index);
         log::debug!(
             "EventStore: Computed associations from index {} (batch_start={}, lookback={})",
             start_index,
             batch_start,
-            ASSOCIATION_LOOKBACK_WINDOW
+            lookback
         );
     }
 }

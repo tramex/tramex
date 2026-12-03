@@ -1,8 +1,13 @@
 //! Association rules for matching related traces
 
-use crate::data::Trace;
+use crate::data::{AdditionalInfos, Trace};
 use crate::interface::layer::Layer;
+use crate::interface::parser::parser_phy::{PHYChannelData, PHYChannelType};
 use crate::interface::types::Direction;
+
+/// Search window for the ToPhyRule (max number of traces between a higher-layer
+/// trace and the PHY trace that carries it). Must be >= the largest rule window_size.
+pub const PHY_SEARCH_WINDOW: usize = 32;
 
 /// Preferred search direction when looking for related traces
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -22,6 +27,11 @@ impl SearchDirection {
     /// Determine preferred direction based on trace direction
     /// UL messages: parent likely before (decapsulation happened)
     /// DL messages: parent likely after (encapsulation will happen)
+    ///
+    /// NOTE: the mapping is inconsistent with the PHY-related rules:
+    /// here FROM maps to BackwardFirst and TO to ForwardFirst, while
+    /// NgapToNasRule and ToPhyRule treat UL/TO as backward and DL/FROM
+    /// as forward. To be harmonised later (no behaviour change intended).
     pub fn from_direction(direction: &Direction) -> Self {
         match direction {
             Direction::UL | Direction::FROM => SearchDirection::BackwardFirst,
@@ -38,6 +48,11 @@ pub trait AssociationRule: Send + Sync {
 
     /// The layer we're searching for (target layer)
     fn target_layer(&self) -> Layer;
+
+    /// Return false to skip the search entirely for this source trace.
+    fn applies_to(&self, _source: &Trace) -> bool {
+        true
+    }
 
     /// Check if two traces are related according to this rule.
     ///
@@ -98,8 +113,32 @@ impl Default for AssociationRules {
 impl AssociationRules {
     /// Create a new rule set with default rules
     pub fn new() -> Self {
-        let rules: Vec<Box<dyn AssociationRule>> = vec![Box::new(NasToRrcRule::new()), Box::new(NgapToNasRule::new())];
+        let mut rules: Vec<Box<dyn AssociationRule>> = vec![Box::new(NasToRrcRule::new()), Box::new(NgapToNasRule::new())];
+        for l in [Layer::MAC, Layer::RLC, Layer::PDCP, Layer::RRC, Layer::NAS] {
+            rules.push(Box::new(ToPhyRule::new(l)));
+        }
         Self { rules }
+    }
+
+    #[doc = "Create rules with configurable protocol and PHY search windows."]
+    pub fn with_windows(protocol_window: usize, phy_window: usize) -> Self {
+        let mut nas = NasToRrcRule::new();
+        nas.search_window = protocol_window;
+        let mut ngap = NgapToNasRule::new();
+        ngap.search_window = protocol_window;
+        let mut rules: Vec<Box<dyn AssociationRule>> = vec![Box::new(nas), Box::new(ngap)];
+        for layer in [Layer::MAC, Layer::RLC, Layer::PDCP, Layer::RRC, Layer::NAS] {
+            rules.push(Box::new(ToPhyRule {
+                source: layer,
+                search_window: phy_window,
+            }));
+        }
+        Self { rules }
+    }
+
+    #[doc = "Largest search window across all rules."]
+    pub fn max_window_size(&self) -> usize {
+        self.rules.iter().map(|rule| rule.window_size()).max().unwrap_or(0)
     }
 
     /// Get all rules that apply to a given source layer
@@ -120,6 +159,8 @@ pub struct NasToRrcRule {
     /// Number of bytes to match from the NAS message binary
     /// We match only the first 14 bytes because of potential ciphering differences
     pub byte_match_length: usize,
+    #[doc = "Maximum number of traces searched in each direction."]
+    pub search_window: usize,
     /// Explicit list of RRC messages that can carry NAS
     pub valid_rrc_messages: &'static [&'static str],
     /// Explicit list of NAS messages that can be carried by RRC
@@ -130,6 +171,7 @@ impl NasToRrcRule {
     /// Create a new NAS to RRC rule
     pub fn new() -> Self {
         Self {
+            search_window: 10,
             byte_match_length: 14, // Match first 14 bytes (does not need full match due to ciphering)
             valid_rrc_messages: &[
                 "dl information transfer",
@@ -195,6 +237,10 @@ impl AssociationRule for NasToRrcRule {
         Layer::RRC
     }
 
+    fn window_size(&self) -> usize {
+        self.search_window
+    }
+
     fn valid_source_messages(&self) -> &[&str] {
         self.valid_nas_messages
     }
@@ -257,6 +303,8 @@ pub struct NgapToNasRule {
     /// Number of bytes to match from the NAS message binary
     /// We match only the first 14 bytes because of potential ciphering differences
     pub byte_match_length: usize,
+    #[doc = "Maximum number of traces searched in each direction."]
+    pub search_window: usize,
     /// Explicit list of NGAP messages that can carry NAS (source filter)
     pub valid_ngap_messages: &'static [&'static str],
     /// Explicit list of NAS messages that can be carried by NGAP (target filter)
@@ -267,6 +315,7 @@ impl NgapToNasRule {
     /// Create a new NGAP to NAS rule
     pub fn new() -> Self {
         Self {
+            search_window: 10,
             byte_match_length: 14, // Match first 14 bytes (does not need full match due to ciphering)
             valid_ngap_messages: &[
                 "initial ue message",
@@ -360,6 +409,10 @@ impl AssociationRule for NgapToNasRule {
         Layer::NAS
     }
 
+    fn window_size(&self) -> usize {
+        self.search_window
+    }
+
     fn valid_source_messages(&self) -> &[&str] {
         self.valid_ngap_messages
     }
@@ -409,5 +462,110 @@ impl AssociationRule for NgapToNasRule {
         // Binary comparison of first 14 bytes
         log::debug!("match found");
         nas_binary[..match_len] == ngap_nas_binary[..match_len]
+    }
+}
+
+/// Rule for associating a higher-layer trace (child) with the PHY trace that carries it (parent).
+/// Rules are always XXX→PHY, never PHY→XXX.
+///
+/// Direction semantics (gNB log ordering):
+/// - UL/TO: the gNB decodes the lower layer first, so the carrier (PHY) is logged *before* the higher-layer trace → search backward.
+/// - DL/FROM: the gNB encapsulates the higher layer first, so the carrier is logged *after* → search forward.
+#[derive(Debug)]
+pub struct ToPhyRule {
+    /// Source layer this rule applies to (MAC, RLC, PDCP, RRC or NAS).
+    source: Layer,
+    /// Number of traces to search backward/forward for the PHY trace.
+    search_window: usize,
+}
+
+impl ToPhyRule {
+    /// Create a new XXX→PHY rule for the given source layer.
+    pub fn new(source: Layer) -> Self {
+        Self {
+            source,
+            search_window: PHY_SEARCH_WINDOW,
+        }
+    }
+}
+
+impl AssociationRule for ToPhyRule {
+    fn source_layer(&self) -> Layer {
+        self.source.clone()
+    }
+
+    fn target_layer(&self) -> Layer {
+        Layer::PHY
+    }
+
+    fn window_size(&self) -> usize {
+        self.search_window
+    }
+
+    fn applies_to(&self, source: &Trace) -> bool {
+        if source.direction == Direction::NA {
+            return false;
+        }
+        // RRC MIB is carried on PBCH, which is not logged as a PHY trace.
+        if let AdditionalInfos::RRCInfos(rrc) = &source.additional_infos
+            && (rrc.canal.starts_with("BCCH-BCH") || rrc.canal_msg == "MIB")
+        {
+            return false;
+        }
+        true
+    }
+
+    fn preferred_direction(&self, source: &Trace) -> SearchDirection {
+        match source.direction {
+            Direction::UL | Direction::TO => SearchDirection::BackwardOnly,
+            Direction::DL | Direction::FROM => SearchDirection::ForwardOnly,
+            Direction::NA => SearchDirection::BackwardOnly, // unreachable: applies_to filters NA
+        }
+    }
+
+    fn matches(&self, trace: &Trace, candidate: &Trace) -> bool {
+        let AdditionalInfos::PHYInfos(phy) = &candidate.additional_infos else {
+            return false;
+        };
+
+        // The PHY trace must have the air-interface direction matching the source trace.
+        let expected_direction = match trace.direction {
+            Direction::UL | Direction::TO => Direction::UL,
+            Direction::DL | Direction::FROM => Direction::DL,
+            Direction::NA => return false,
+        };
+        if phy.direction != expected_direction {
+            return false;
+        }
+
+        // UE id is a weak filter: only reject when both traces carry a UE id and they differ.
+        if let (Some(trace_ue), Some(candidate_ue)) = (trace.ue_id, candidate.ue_id)
+            && trace_ue != candidate_ue
+        {
+            return false;
+        }
+
+        // RRC broadcast (SIBs on BCCH; MIB already excluded by applies_to) is carried by
+        // a harq=si PDSCH.
+        if let AdditionalInfos::RRCInfos(rrc) = &trace.additional_infos
+            && rrc.canal.starts_with("BCCH")
+        {
+            return phy.channel_type == PHYChannelType::PDSCH && phy.harq_si;
+        }
+
+        // SI PDSCH never carries a regular UE message.
+        if phy.harq_si {
+            return false;
+        }
+
+        match expected_direction {
+            // UL: accept only a PUSCH with a passing CRC (failed decodes carry nothing).
+            Direction::UL => {
+                phy.channel_type == PHYChannelType::PUSCH
+                    && !matches!(phy.channel_data, PHYChannelData::Pusch { crc: Some(false), .. })
+            }
+            // DL: accept only a PDSCH (PDCCH/PUCCH/PRACH never carry higher-layer data).
+            _ => phy.channel_type == PHYChannelType::PDSCH,
+        }
     }
 }

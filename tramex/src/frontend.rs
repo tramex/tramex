@@ -676,7 +676,11 @@ impl FrontEnd {
             layer_checkbox(ui, &mut layers.m2ap, "M2AP");
             layer_checkbox(ui, &mut layers.lppa, "LPPa");
             layer_checkbox(ui, &mut layers.nrppa, "NRPPa");
+        });
+        egui::CollapsingHeader::new("Amarisoft").default_open(false).show(ui, |ui| {
             layer_checkbox(ui, &mut layers.trx, "TRX");
+            layer_checkbox(ui, &mut layers.prod, "PROD");
+            layer_checkbox(ui, &mut layers.com, "COM");
         });
     }
 

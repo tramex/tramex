@@ -307,15 +307,6 @@ impl RRCStatusPanel {
         }
 
         if let AdditionalInfos::RRCInfos(infos) = &event.additional_infos {
-            log::debug!(
-                "RRC Status: processing event idx={} canal={} msg={:?} dir={:?} build_state={:?} tech={:?}",
-                index,
-                infos.canal,
-                infos.canal_msg,
-                infos.direction,
-                self.build_state,
-                technology
-            );
             let previous_state = self.build_state;
             let state_machine = RrcStateMachine::for_technology(technology);
 
@@ -331,12 +322,12 @@ impl RRCStatusPanel {
                     infos.canal_msg
                 );
             } else {
-                log::debug!(
-                    "RRC Status: no build state change at idx={} for msg={:?} (state remains {:?})",
-                    index,
-                    infos.canal_msg,
-                    self.build_state
-                );
+                // log::debug!(
+                //     "RRC Status: no build state change at idx={} for msg={:?} (state remains {:?})",
+                //     index,
+                //     infos.canal_msg,
+                //     self.build_state
+                // );
             }
 
             // Record state change in history
@@ -366,12 +357,6 @@ impl RRCStatusPanel {
             Some(AdditionalInfos::RRCInfos(infos)) => {
                 let state_machine = RrcStateMachine::for_technology(self.technology);
                 let pertinent = state_machine.is_pertinent_message(&infos.canal_msg);
-                log::debug!(
-                    "RRC Status: focused msg={:?} pertinent={} direction={:?}",
-                    infos.canal_msg,
-                    pertinent,
-                    infos.direction
-                );
                 pertinent.then(|| infos.direction.clone())
             }
             _ => None,
@@ -381,22 +366,17 @@ impl RRCStatusPanel {
     /// Restore `rrc_state`/`canal`/`canal_msg`/`direction` from `state_history` for the
     /// most recent state change at or before `target_index`.
     fn navigate_to_index(&mut self, target_index: usize) {
-        log::debug!(
-            "RRC Status: navigate_to_index target={} history_len={}",
-            target_index,
-            self.state_history.len()
-        );
         // `state_history` is append-only and strictly sorted by `index`, so a binary
         // search for the last entry at or before `target_index` is enough - no need to
         // scan backward through the whole history on every navigation.
         let pos = self.state_history.partition_point(|sc| sc.index <= target_index);
         if let Some(state_change) = pos.checked_sub(1).and_then(|i| self.state_history.get(i)) {
-            log::debug!(
-                "RRC Status: restoring state at idx={} -> {:?} (msg={:?})",
-                state_change.index,
-                state_change.state,
-                state_change.canal_msg
-            );
+            // log::debug!(
+            //     "RRC Status: restoring state at idx={} -> {:?} (msg={:?})",
+            //     state_change.index,
+            //     state_change.state,
+            //     state_change.canal_msg
+            // );
             self.rrc_state = state_change.state;
             self.canal = state_change.canal.clone();
             self.canal_msg = state_change.canal_msg.clone();
@@ -501,17 +481,9 @@ impl EventSubscriber for RRCStatusPanel {
     }
 
     fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
-        log::debug!("RRC Status: event focused idx={}", index);
         // When user navigates, restore state at that point in time
         self.current_index = index;
         self.refresh_display(index, Some(event));
-        log::debug!(
-            "RRC Status: after refresh state={:?} canal={:?} msg={:?} dir={:?}",
-            self.rrc_state,
-            self.canal,
-            self.canal_msg,
-            self.direction
-        );
     }
 
     fn on_events_cleared(&mut self) {
@@ -542,12 +514,12 @@ impl EventSubscriber for RRCStatusPanel {
 impl RRCStatusPanel {
     /// Update `build_state` based on an RRC message.
     fn update_build_state(&mut self, canal_msg: &str, state_machine: &RrcStateMachine) {
-        log::debug!(
-            "RRC Status: update_build_state msg={:?} build_state={:?} tech={:?}",
-            canal_msg,
-            self.build_state,
-            self.technology
-        );
+        // log::debug!(
+        //     "RRC Status: update_build_state msg={:?} build_state={:?} tech={:?}",
+        //     canal_msg,
+        //     self.build_state,
+        //     self.technology
+        // );
         // Connection request implies UE is in IDLE state
         if RrcStateMachine::message_is(canal_msg, state_machine.connection_request_msg) {
             log::debug!("RRC Status: matched connection request -> Idle");
@@ -591,11 +563,10 @@ impl RRCStatusPanel {
             {
                 log::debug!("RRC Status: matched inactive->connected transition");
                 self.build_state = RrcState::Connected;
-                return;
             }
         }
 
-        log::debug!("RRC Status: no transition matched for msg={:?}", canal_msg);
+        // log::debug!("RRC Status: no transition matched for msg={:?}", canal_msg);
     }
 }
 
@@ -616,6 +587,8 @@ mod tests {
         Trace {
             timestamp: 0,
             layer,
+            direction: Direction::NA,
+            ue_id: None,
             additional_infos,
             text,
             binary: None,

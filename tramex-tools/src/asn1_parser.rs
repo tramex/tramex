@@ -197,6 +197,7 @@ fn parse_bit_string(s: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::missing_panics_doc)]
     use super::*;
 
     #[test]

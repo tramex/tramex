@@ -105,3 +105,103 @@ fn test_nas_rrc_associations() {
         "Child index of trace 19 should be 18"
     );
 }
+
+/// Find the index of the first trace whose first text line contains `substr`.
+fn idx_of(data: &Data, substr: &str) -> usize {
+    data.events
+        .iter()
+        .position(|t| {
+            t.text
+                .as_ref()
+                .and_then(|v| v.first())
+                .is_some_and(|line| line.contains(substr))
+        })
+        .unwrap_or_else(|| panic!("trace containing '{}' not found", substr))
+}
+
+fn parents_contain(data: &Data, substr: &str, expected_parent: usize) {
+    let idx = idx_of(data, substr);
+    let parents = data.events[idx].relation.get_parent_indices();
+    assert!(
+        parents.is_some_and(|p| p.contains(&expected_parent)),
+        "trace {} ('{}') should have parent {} (got {:?})",
+        idx,
+        substr,
+        expected_parent,
+        parents
+    );
+}
+
+#[test]
+fn test_phy_associations() {
+    let filename = &get_path("gnb_phy_associations.log");
+    let content = std::fs::read_to_string(filename).unwrap();
+    let mut file = File::new_file_content(filename.into(), content);
+    let mut data: Data = Default::default();
+
+    let mut parse_errors = Vec::new();
+    while !file.full_read {
+        if let Err(e) = file.get_more_data(Layers::all_debug(), &mut data) {
+            parse_errors.extend(e);
+        }
+    }
+    assert!(parse_errors.is_empty(), "Parse errors: {:?}", parse_errors);
+
+    let rules = AssociationRules::new();
+    data.compute_all_associations(&rules);
+
+    // (a) UL traces carried by the 729.9 PUSCH
+    let pusch_729_9 = idx_of(&data, "729.9 PUSCH");
+    let ul_sources = [
+        idx_of(&data, "LCID:4 len=214"),
+        idx_of(&data, "SN=102821"),
+        idx_of(&data, "SN=157827"),
+        idx_of(&data, "SN=157830"),
+    ];
+    for &idx in &ul_sources {
+        let parents = data.events[idx].relation.get_parent_indices();
+        assert!(
+            parents.is_some_and(|p| p.contains(&pusch_729_9)),
+            "trace {} should have parent {}",
+            idx,
+            pusch_729_9
+        );
+    }
+
+    // (b) UL PDCP further away (>10 traces) still finds its PUSCH carrier
+    parents_contain(&data, "SN=157834", idx_of(&data, "729.18 PUSCH"));
+
+    // (c) DL traces carried by the 730.1 PDSCH (not the PDCCHs)
+    let pdsch_730_1 = idx_of(&data, "730.1 PDSCH");
+    parents_contain(&data, "SN=82207", pdsch_730_1);
+    parents_contain(&data, "SN=53313", pdsch_730_1);
+    parents_contain(&data, "LCID:4 len=58 LCID:4 len=58 LCID:4 len=58 PAD:len=20", pdsch_730_1);
+
+    // (d) the PUSCH of (a) has those sources as children
+    let pusch_children = data.events[pusch_729_9]
+        .relation
+        .get_child_indices()
+        .cloned()
+        .unwrap_or_default();
+    for &idx in &ul_sources {
+        assert!(
+            pusch_children.contains(&idx),
+            "PUSCH {} should have child {}",
+            pusch_729_9,
+            idx
+        );
+    }
+
+    // (e) MIB (PBCH, not logged) has no PHY parent; SIB1 is carried by the next harq=si PDSCH
+    let mib = idx_of(&data, "BCCH-BCH-NR: MIB");
+    assert!(!data.events[mib].relation.has_parent(), "MIB should have no parent");
+    let pdsch_si = idx_of(&data, "736.0 PDSCH: harq=si");
+    parents_contain(&data, "BCCH-NR: SIB1", pdsch_si);
+
+    // (f) PHY traces themselves have no parent
+    for (idx, trace) in data.events.iter().enumerate() {
+        if trace.layer == tramex_tools::interface::layer::Layer::PHY {
+            assert!(!trace.relation.has_parent(), "PHY trace {} should have no parent", idx);
+        }
+    }
+}

@@ -261,7 +261,8 @@ mod tests {
         assert_eq!(metadata.mode, Some("TDD".to_string()));
         assert_eq!(metadata.arfcn, Some(640000));
         assert_eq!(metadata.n_rb, Some(51));
-        assert_eq!(metadata.io_mode, Some("SISO".to_string()));
+        assert_eq!(metadata.io_mode, None);
+        assert_eq!(metadata.dl_mu, Some(1));
         assert!(metadata.version.is_some());
         assert!(metadata.version.unwrap().contains("lteenb version"));
         assert_eq!(metadata.ssb_info.len(), 1);

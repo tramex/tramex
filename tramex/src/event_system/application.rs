@@ -76,6 +76,8 @@ impl Application {
         if *params == self.parameters {
             return;
         }
+        self.association_rules =
+            AssociationRules::with_windows(params.relation_search_window, params.phy_relation_search_window);
         self.parameters = params.clone();
         self.event_bus.set_parameters(&self.parameters);
         if let Some(source) = &mut self.data_source {
@@ -142,7 +144,7 @@ impl Application {
             .data_source
             .as_ref()
             .and_then(|s| s.metadata())
-            .filter(|m| m.technology != self.metadata.technology)
+            .filter(|m| *m != &self.metadata)
             .cloned();
         if let Some(meta) = new_meta {
             log::info!("Application: Synced metadata from source - Technology: {:?}", meta.technology);
@@ -419,6 +421,7 @@ impl Application {
         log::info!("Application: Clearing all data");
 
         self.event_store.clear();
+        self.metadata = FileMetadata::default();
         self.event_bus.notify_cleared();
     }
 
@@ -496,5 +499,26 @@ impl Application {
 impl Default for Application {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::event_system::FileSource;
+    use tramex_tools::interface::interface_file::file_handler::File;
+
+    #[test]
+    fn metadata_updates_when_reloading_same_technology() {
+        let mut app = Application::new();
+        for mu in [0, 2, 2, 1] {
+            let content = format!("# Cell 0: nr_arfcn=1 dl_mu={mu}\n10:32:20.000 [RRC] DL 0001 01 CCCH-NR: RRC setup\n");
+            let mut source = FileSource::from_file(File::new("test.log".into(), content));
+            assert!(source.request_more(&Layers::default()).is_ok());
+            app.set_data_source(Box::new(source));
+            assert!(app.update().is_ok());
+            assert_eq!(app.metadata().dl_mu, Some(mu));
+        }
     }
 }

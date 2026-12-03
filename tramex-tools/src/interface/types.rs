@@ -27,6 +27,31 @@ pub struct WebSocketLog {
     pub logs: Vec<OneLog>,
 }
 
+#[derive(serde::Deserialize, Debug)]
+/// Lenient variant of [`WebSocketLog`] keeping each log as a raw JSON value,
+/// so that one malformed log does not invalidate the whole response.
+pub struct RawWebSocketLog {
+    /// Same as request
+    pub message: String,
+
+    ///Any type, force as string // Same as in request.
+    pub message_id: Option<u64>,
+
+    /// Number representing time in seconds since start of the process. // Useful to send command with absolute time.
+    #[serde(default)]
+    pub time: f64,
+
+    ///Number representing UTC seconds.
+    #[serde(default)]
+    pub utc: f64,
+
+    /// headers
+    pub headers: Option<Vec<String>>,
+
+    /// Logs vectors, still undecoded
+    pub logs: Vec<serde_json::Value>,
+}
+
 /// LogGet struct
 #[derive(serde::Deserialize, Debug)]
 pub struct BaseMessage {
@@ -65,6 +90,9 @@ pub enum LogLevel {
 #[derive(serde::Deserialize, Debug, PartialEq)]
 /// SourceLog enum
 pub enum SourceLog {
+    /// User Equipment
+    UE,
+
     /// ENB source
     ENB,
 

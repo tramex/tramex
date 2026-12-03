@@ -9,12 +9,13 @@ mod rules;
 
 pub use matcher::TraceMatcher;
 pub use relation::{AssociationStatus, TraceRelation};
-pub use rules::{AssociationRule, AssociationRules, NasToRrcRule, SearchDirection};
+pub use rules::{AssociationRule, AssociationRules, NasToRrcRule, SearchDirection, ToPhyRule};
 
 use crate::data::Trace;
 
-/// Default lookback window for cross-batch association computation
-pub const ASSOCIATION_LOOKBACK_WINDOW: usize = 10;
+/// Default lookback window for cross-batch association computation.
+/// Must be >= the largest rule window_size (`PHY_SEARCH_WINDOW`).
+pub const ASSOCIATION_LOOKBACK_WINDOW: usize = 32;
 
 /// Compute associations for traces starting from a given index.
 /// This is a standalone function that can be used by any code that has a `&mut [Trace]`.

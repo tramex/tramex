@@ -397,6 +397,8 @@ mod tests {
         Trace {
             timestamp: 0,
             layer: Layer::RRC,
+            direction: Direction::DL,
+            ue_id: None,
             additional_infos: AdditionalInfos::RRCInfos(RRCInfos {
                 direction: Direction::DL,
                 canal: "DCCH-NR".to_string(),

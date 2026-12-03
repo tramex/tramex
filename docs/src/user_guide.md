@@ -296,40 +296,16 @@ The Chronograph RAN panel displays a visual timeline of message exchanges betwee
 
 **Highlighting:**
 - **Current event**: Bright blue, thicker arrow
-- **Related events** (parent/child traces): Lighter blue
+- **Related events** (parent/child traces, e.g. a NAS message and the RRC/NGAP message carrying it): Lighter blue
 - **Other events**: Theme-aware default color
 
 **Features:**
 - Auto-scrolls to center on the focused event
 - Displays layer type and message name on each arrow
+- When the PHY trace carrying an RRC or NAS message is found, its `frame:slot` is shown at the start of the label (e.g. `730:1 RRC - …`), same format as the HARQ panel. Logs without PHY traces keep the plain `LAYER - message` label. NGAP and GTPU never get this prefix (they are not sent over the air)
 - Layer checkboxes (RRC, NAS, NGAP, GTPU) filter the displayed arrows
 - Click an arrow to navigate to the corresponding trace
 - Navigating back to an event older than the kept buffer rebuilds the arrows around it
-
----
-
-### GTPU Tunnel Panel
-
-The GTPU Tunnel panel displays the user-plane tunnel parsed from GTPU traces, such as:
-
-```
-13:20:45.574 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x5315caa3 QFI=1 SDU_len=1452: IP/TCP 192.168.3.2:51158 > 172.217.18.202:443
-```
-
-**Layout:**
-- Two lifelines: **BST** (Base Station) on the left and **UPF** on the right, with the GTP-U peer IP and port under the UPF label (e.g. `127.0.1.100:2152`)
-- One arrow per tunnel and direction, labeled with its **TEID** (Tunnel Endpoint Identifier) and **QFI** (QoS Flow Identifier):
-
-| Direction | Arrow |
-|-----------|-------|
-| UL (`TO`) | BST → UPF |
-| DL (`FROM`) | UPF → BST |
-
-**Behavior:**
-- Each new TEID adds a new arrow; previous tunnels are kept, ordered by first appearance
-- An existing arrow shows the QFI of the latest GTPU message on its TEID
-- Focusing a GTPU trace highlights the arrow of its tunnel in blue
-- Click an arrow to navigate to the latest trace of that tunnel
 
 ---
 
@@ -366,6 +342,7 @@ This panel follows the same timeline, highlighting, auto-scroll, buffer rebuild,
 - Displays **MAC**, **RLC**, and **PDCP** traces
 - **UL** arrows flow from UE to BST; **DL** arrows flow from BST to UE
 - Arrow labels contain the layer and full log message; hover an arrow to read the full message in a tooltip
+- Arrow labels start with the `frame:slot` of the carrying PHY trace when it is found (e.g. `730:1 MAC - DL 003d 01 LCID:4 len=58 …`)
 - Layer checkboxes (MAC, RLC, PDCP) filter the displayed arrows
 
 **Layout:**
@@ -420,8 +397,8 @@ The Resource Blocks panel visualizes the 5G NR Physical Resource Block (PRB) all
 - **Cell size slider**: Adjust the size of grid cells for visibility
 
 **Features:**
-- Auto-centers on focused PHY event
-- Highlights cells belonging to the focused event
+- Auto-centers on focused PHY event; when a MAC, RLC, PDCP, RRC or NAS trace is focused, centers on the PHY trace carrying it
+- Highlights cells belonging to the focused event (or its carrying PHY trace)
 - Displays frame range at the top
 - Hover over cells for detailed PHY allocation info
 - Grays out slots outside the received event range
@@ -458,6 +435,7 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 **Features:**
 - Color-coded HARQ processes for easy tracking
 - Focused event highlighted with background bar
+- When a MAC, RLC, PDCP, RRC or NAS trace is focused, the PHY trace carrying it is highlighted in the "related" color (lighter blue, as in the chronographs) and scrolled into view
 - Click an arrow to navigate to the corresponding trace
 - Auto-scrolls to centered on focused event
 - Track retransmissions via `retx` and `rv_idx` fields
@@ -489,7 +467,7 @@ The Power panel displays three point graphs sharing a common SFN (System Frame N
 - Focused event highlighted with an accent ring and a vertical marker across all graphs
 - Hover over a point to see all measurements in a tooltip (including raw CSI bits)
 - Click a point to navigate to the corresponding trace
-- Window automatically re-centers on the focused event
+- Window automatically re-centers on the focused event; for a MAC, RLC, PDCP, RRC or NAS trace, on the frame/slot of the PHY trace carrying it (the point is highlighted for UL/PUSCH carriers only, DL/PDSCH has no power sample)
 
 ---
 
@@ -540,6 +518,8 @@ The **Parameters** tab exposes runtime values that used to be hard-coded constan
 | File batch size | 100 | Events parsed per batch when loading a file |
 | WebSocket max request size | 1024 | Max events per `log_get` request (64–4096) |
 | WebSocket history | 12 h | How far back the server is asked for logs — applies to the next request |
+| NAS/RRC and NGAP/NAS window | 10 | Traces searched in each direction to link NAS with its RRC/NGAP message — applies to newly computed relations |
+| PHY relation window | 32 | Traces searched in each direction to link MAC/RLC/PDCP/RRC/NAS with the PHY trace carrying it — applies to newly computed relations |
 
 ---
 

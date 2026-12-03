@@ -183,6 +183,12 @@ pub struct Trace {
     /// Layer of the message.
     pub layer: Layer,
 
+    /// Direction of the message (UL/DL/TO/FROM/NA), parsed from the trace header.
+    pub direction: Direction,
+
+    /// UE identifier parsed from the trace header (None when the trace carries no UE id).
+    pub ue_id: Option<u64>,
+
     /// Additional layer-specific information.
     pub additional_infos: AdditionalInfos,
 
@@ -292,6 +298,7 @@ impl AdditionalInfos {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::missing_panics_doc)]
     use super::*;
     use crate::interface::parser::parser_nas::NASInfos;
     use crate::interface::parser::parser_ngap::NGAPInfos;

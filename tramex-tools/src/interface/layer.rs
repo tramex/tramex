@@ -55,6 +55,12 @@ pub enum Layer {
 
     /// Special layer of amarisoft
     PROD,
+
+    /// Special layer of amarisoft
+    COM,
+
+    /// Special layer of amarisoft
+    TRX,
 }
 
 impl FromStr for Layer {
@@ -77,6 +83,9 @@ impl FromStr for Layer {
             "NRPPA" => Ok(Layer::NRPPA),
             "GTPU" => Ok(Layer::GTPU),
             "SDAP" => Ok(Layer::SDAP),
+            "PROD" => Ok(Layer::PROD),
+            "COM" => Ok(Layer::COM),
+            "TRX" => Ok(Layer::TRX),
             _ => Err(()),
         }
     }
@@ -188,6 +197,14 @@ pub struct Layers {
     /// TRX layer
     pub trx: LayerLogLevel,
 
+    #[serde(rename(serialize = "PROD"), skip_serializing_if = "LayerLogLevel::is_warn")]
+    /// PROD layer (disabled by default, only sent to the server when enabled)
+    pub prod: LayerLogLevel,
+
+    #[serde(rename(serialize = "COM"), skip_serializing_if = "LayerLogLevel::is_warn")]
+    /// COM layer (disabled by default, only sent to the server when enabled)
+    pub com: LayerLogLevel,
+
     #[serde(rename(serialize = "SDAP"), skip_serializing_if = "LayerLogLevel::is_warn")]
     /// SDAP layer (not supported by all servers, skipped if warn)
     pub sdap: LayerLogLevel,
@@ -226,7 +243,9 @@ impl Layers {
             Layer::NRPPA => matches!(self.nrppa, LayerLogLevel::Debug),
             Layer::GTPU => matches!(self.gtpu, LayerLogLevel::Debug),
             Layer::SDAP => matches!(self.sdap, LayerLogLevel::Debug),
-            Layer::PROD => true, // Always show PROD layer
+            Layer::PROD => matches!(self.prod, LayerLogLevel::Debug),
+            Layer::COM => matches!(self.com, LayerLogLevel::Debug),
+            Layer::TRX => matches!(self.trx, LayerLogLevel::Debug),
         }
     }
 
@@ -248,7 +267,9 @@ impl Layers {
             m2ap: LayerLogLevel::Debug,
             lppa: LayerLogLevel::Debug,
             nrppa: LayerLogLevel::Debug,
-            trx: LayerLogLevel::Debug,
+            trx: LayerLogLevel::Warn,
+            prod: LayerLogLevel::Warn,
+            com: LayerLogLevel::Warn,
             sdap: LayerLogLevel::Warn, // Keep Warn - SDAP causes issues with some servers
         }
     }
