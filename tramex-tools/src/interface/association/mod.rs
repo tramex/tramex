@@ -9,7 +9,10 @@ mod rules;
 
 pub use matcher::TraceMatcher;
 pub use relation::{AssociationStatus, TraceRelation};
-pub use rules::{AssociationRule, AssociationRules, NasToRrcRule, SearchDirection, ToPhyRule};
+pub use rules::{
+    ASSOCIATION_SEARCH_WINDOW, ASSOCIATION_SEARCH_WINDOW_PHY, AssociationRule, AssociationRules, NasToRrcRule,
+    SearchDirection, ToPhyRule,
+};
 
 use crate::data::Trace;
 
@@ -30,7 +33,8 @@ pub const ASSOCIATION_LOOKBACK_WINDOW: usize = 32;
 /// to handle cases where parent/child relationships span across batches.
 pub fn compute_associations(events: &mut [Trace], rules: &AssociationRules, start_index: usize) {
     let trace_count = events.len();
-
+    let perspective = rules.perspective();
+    
     for index in start_index..trace_count {
         // Check if we're in the lookback window for recomputation
         let in_lookback = index < start_index + ASSOCIATION_LOOKBACK_WINDOW;
@@ -64,7 +68,8 @@ pub fn compute_associations(events: &mut [Trace], rules: &AssociationRules, star
         // Try each applicable rule
         let mut found = false;
         for rule in applicable_rules {
-            let status = TraceMatcher::find_relative(index, events, rule, &layer, &rule.target_layer());
+            let status =
+                TraceMatcher::find_relative(index, events, rule, perspective);
 
             // If found, set parent/child based on rule's direction
             if let AssociationStatus::Found(target_indices) = status {

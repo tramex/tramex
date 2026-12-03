@@ -1,0 +1,1437 @@
+# Logs exported on Thu Dec 03 2026 10:35:26 GMT+0100 (heure normale d’Europe centrale) from GUI version 2025-12-12
+# lteue version 2025-12-12, gcc 13.2.0, glibc 2.17, Linux x86_64 7.2.15-200.fc44.x86_64
+# Licensed to 'Télécom ParisTech ' [71914c13f5e15b8f1882fe202a84bc8c7d79c7b97a5e518f58]
+# Log file format:
+# time layer dir ue_id {cell_id rnti sfn channel:} message
+# SMP DRBs=1 RF0=8/2
+# CFG=eJx1UNuK4zAM/Rc/i9ZJ2jQR9AvmE0oxjqWkBscOstPtbOm/D+nMwrwsejg6R+h2no5DMJOkdcl4eW5sw8FGwlMHG/7xVG540EDBRDFWRhexbeq27iAaGwvHaA0FrH/RNWAFMpolSUENOQ+/e6u+7SCvg7MinsXkxTofJ2z06wrvY0z5XBhVFAXzGoo3K+NoQ2ZYyLmbIXaJ2KSl/Ec25SacbykQ6l31uoJLs7FEguqCeMVe61pBSJMZfeBoZ0a1L/OyX1nvQpq+a2kpPsWMyoawC3zncCYe1gk2PtuHyf4vnyu1vUri7yz4tDJlVMR3fd4T3/eZRCv43pBJFMjjn02o5KFemzBZH7HVUH7SXsPKJvhc8PK02QgHtpmxOoKfs0eldbVF3RyO7anrFXy8taqum+ZwOB7b9nTqur63dhicI2IeR7XNdLbwlOTzbe7r+voCz+Kx9Q==
+# Started on 2026-11-27 11:25:51 [030b835d5078b35930fb36a7e6cd14ab7e88a9008d1259bb0f2d5885553d31cc]
+# Metadata:{"model":"UE","version":"2025-12-12","cells":{"0":{"type":"NR","pci":500,"dl_earfcn":632628,"mode":"TDD","uldl_config":0,"sp_config":0,"n_rb_dl":106,"n_rb_ul":106,"ul_earfcn":632628,"ul_carrier_freq_offset":0,"counters":{"messages":{"prach":290,"nr_rrc_setup":286,"nr_rrc_setup_request":286,"nr_rrc_reestablishment_request":2,"nr_rrc_reconfiguration":289,"nr_rrc_release":286,"nr_rrc_reestablishment":2,"nr_rrc_security_mode_command":286,"nr_rrc_dl_information_transfer":287,"nr_rrc_ue_capability_enquiry":1,"nr_rrc_reconfiguration_complete":289,"nr_rrc_setup_complete":286,"nr_rrc_reestablishment_complete":2,"nr_rrc_security_mode_complete":286,"nr_rrc_ul_information_transfer":288,"nr_rrc_ue_capability_information":1},"errors":{}},"cell_id":0,"rat":"nr","dl_mu":1,"ul_mu":1,"sib1Decoded":true,"is_nr":true}},"info":"137.194.194.36:9002","src":"UE"}
+10:34:51.023 [PHY] DL    - 00    -    - PSS: n_id_cell=500
+10:34:51.023 [RRC] DL 0001 00 BCCH-BCH-NR: MIB
+        0000:  7f c5 04 00 00 00                                 ......
+        {
+          message mib: {
+            systemFrameNumber '111111'B,
+            subCarrierSpacingCommon scs30or120,
+            ssb-SubcarrierOffset 12,
+            dmrs-TypeA-Position pos2,
+            pdcch-ConfigSIB1 {
+              controlResourceSetZero 10,
+              searchSpaceZero 0
+            },
+            cellBarred notBarred,
+            intraFreqReselection allowed,
+            spare '0'B
+          }
+        }
+
+10:34:51.023 [PHY] DL    - 00    -    - PBCH: n_f=1016 hf_num=0 ssb_idx=0 mu_bit=1 k_ssb=12 dmrs_type_a_pos=0 coreset0=10 ss0=0 cell_barred=1 intra_freq_resel=0
+10:34:51.023 [PROD] -  25 IP-SIM: Create CBR_RECV on [::]:2036
+10:34:51.023 [PROD] -  26 IP-SIM: Create CBR_SEND on [::]:2037
+10:34:51.025 [PHY] DL 0001 00 ffff   176.0 PDCCH: ss_id=0 cce_index=0 al=4 dci=1_0
+		rb_alloc=0x120
+		time_domain_rsc=0
+		vrb_to_prb_map=0
+		mcs=6
+		rv_idx=0
+		si_indicator=0
+10:34:51.026 [PHY] DL 0001 00 ffff   176.0 PDSCH: harq=si prb=3:7 symb=2:12 CW0: tb_len=84 mod=2 rv_idx=0 cr=0.44 crc=OK snr=35.6 epre=-85.7
+10:34:51.026 [RRC] DL 0001 00 BCCH-NR: SIB1
+        0000:  64 81 01 70 30 40 04 02  00 00 c8 00 24 68 a0 30  d..p0@......$h.0
+        0010:  48 05 61 21 09 a0 3c 00  00 4d 2c e1 96 61 f3 70  H.a!..<..M,..a.p
+        0020:  40 20 00 02 00 80 00 41  06 88 a0 72 48 40 00 00  @ .....A...rH@..
+        0030:  26 97 38 65 99 12 80 00  7a e2 55 8f 80 92 52 8e  &.8e....z.U...R.
+        0040:  37 10 6e 10 db b5 6c 6a  e8 04 16 03 b0 09 0a 2d  7.n...lj.......-
+        0050:  a3 0a 00 00                                       ....
+        {
+          message c1: systemInformationBlockType1: {
+            cellSelectionInfo {
+              q-RxLevMin -70,
+              q-QualMin -20
+            },
+            cellAccessRelatedInfo {
+              plmn-IdentityInfoList {
+                {
+                  plmn-IdentityList {
+                    {
+                      mcc {
+                        0,
+                        0,
+                        1
+                      },
+                      mnc {
+                        0,
+                        1
+                      }
+                    }
+                  },
+                  trackingAreaCode '000064'H,
+                  cellIdentity '001234501'H,
+                  cellReservedForOperatorUse notReserved,
+                  gNB-ID-Length-r17 28
+                }
+              }
+            },
+            servingCellConfigCommon {
+              downlinkConfigCommon {
+                frequencyInfoDL {
+                  frequencyBandList {
+                    {
+                      freqBandIndicatorNR 78
+                    }
+                  },
+                  offsetToPointA 30,
+                  scs-SpecificCarrierList {
+                    {
+                      offsetToCarrier 0,
+                      subcarrierSpacing kHz30,
+                      carrierBandwidth 106
+                    }
+                  }
+                },
+                initialDownlinkBWP {
+                  genericParameters {
+                    locationAndBandwidth 28875,
+                    subcarrierSpacing kHz30
+                  },
+                  pdcch-ConfigCommon setup: {
+                    commonSearchSpaceList {
+                      {
+                        searchSpaceId 1,
+                        controlResourceSetId 0,
+                        monitoringSlotPeriodicityAndOffset sl1: NULL,
+                        monitoringSymbolsWithinSlot '10000000000000'B,
+                        nrofCandidates {
+                          aggregationLevel1 n0,
+                          aggregationLevel2 n0,
+                          aggregationLevel4 n4,
+                          aggregationLevel8 n0,
+                          aggregationLevel16 n0
+                        },
+                        searchSpaceType common: {
+                          dci-Format0-0-AndFormat1-0 {
+                          }
+                        }
+                      }
+                    },
+                    searchSpaceSIB1 0,
+                    searchSpaceOtherSystemInformation 1,
+                    pagingSearchSpace 1,
+                    ra-SearchSpace 1
+                  },
+                  pdsch-ConfigCommon setup: {
+                    pdsch-TimeDomainAllocationList {
+                      {
+                        mappingType typeA,
+                        startSymbolAndLength 40
+                      },
+                      {
+                        mappingType typeA,
+                        startSymbolAndLength 57
+                      }
+                    }
+                  }
+                },
+                bcch-Config {
+                  modificationPeriodCoeff n4
+                },
+                pcch-Config {
+                  defaultPagingCycle rf128,
+                  nAndPagingFrameOffset oneT: NULL,
+                  ns one
+                }
+              },
+              uplinkConfigCommon {
+                frequencyInfoUL {
+                  scs-SpecificCarrierList {
+                    {
+                      offsetToCarrier 0,
+                      subcarrierSpacing kHz30,
+                      carrierBandwidth 106
+                    }
+                  }
+                },
+                initialUplinkBWP {
+                  genericParameters {
+                    locationAndBandwidth 28875,
+                    subcarrierSpacing kHz30
+                  },
+                  rach-ConfigCommon setup: {
+                    rach-ConfigGeneric {
+                      prach-ConfigurationIndex 160,
+                      msg1-FDM one,
+                      msg1-FrequencyStart 0,
+                      zeroCorrelationZoneConfig 15,
+                      preambleReceivedTargetPower -110,
+                      preambleTransMax n7,
+                      powerRampingStep dB4,
+                      ra-ResponseWindow sl20
+                    },
+                    ssb-perRACH-OccasionAndCB-PreamblesPerSSB one: n8,
+                    ra-ContentionResolutionTimer sf64,
+                    prach-RootSequenceIndex l139: 1,
+                    msg1-SubcarrierSpacing kHz30,
+                    restrictedSetConfig unrestrictedSet
+                  },
+                  pusch-ConfigCommon setup: {
+                    pusch-TimeDomainAllocationList {
+                      {
+                        k2 7,
+                        mappingType typeA,
+                        startSymbolAndLength 27
+                      },
+                      {
+                        k2 4,
+                        mappingType typeA,
+                        startSymbolAndLength 27
+                      },
+                      {
+                        k2 2,
+                        mappingType typeA,
+                        startSymbolAndLength 27
+                      }
+                    },
+                    p0-NominalWithGrant -84
+                  },
+                  pucch-ConfigCommon setup: {
+                    pucch-ResourceCommon 11,
+                    pucch-GroupHopping neither,
+                    p0-nominal -96
+                  }
+                },
+                timeAlignmentTimerCommon infinity
+              },
+              ssb-PositionsInBurst {
+                inOneGroup '80'H
+              },
+              ssb-PeriodicityServingCell ms20,
+              tdd-UL-DL-ConfigurationCommon {
+                referenceSubcarrierSpacing kHz30,
+                pattern1 {
+                  dl-UL-TransmissionPeriodicity ms5,
+                  nrofDownlinkSlots 7,
+                  nrofDownlinkSymbols 6,
+                  nrofUplinkSlots 2,
+                  nrofUplinkSymbols 4
+                }
+              },
+              ss-PBCH-BlockPower -40
+            },
+            ue-TimersAndConstants {
+              t300 ms1000,
+              t301 ms1000,
+              t310 ms1000,
+              n310 n1,
+              t311 ms30000,
+              n311 n1,
+              t319 ms1000
+            }
+          }
+        }
+
+10:34:51.026 [NAS] -  0001 Ciphered registration request:
+10:34:51.026 [NAS] UL 0001 5GMM: Registration request
+        0000:  7e 00 41 09 00 0b f2 00  f1 10 80 01 01 49 ec 5a  ~.A..........I.Z
+        0010:  e4 10 03 04 00 10 2e 02  e0 e0 2f 02 01 01 52 00  ........../...R.
+        0020:  f1 10 00 00 64 18 01 01  53 01 01                 ....d...S..
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x41 (Registration request)
+        5GS registration type:
+          Follow-on request bit = 1
+          Value = 1 (initial registration)
+        ngKSI:
+          TSC = 0
+          NAS key set identifier = 0
+        5GS mobile identity:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x49ec5ae4
+        5GMM capability:
+          0x04 (SGC=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=0, LPP=1, HO attach=0, S1 mode=0)
+          0x00 (RACS=0, NSSAA=0, 5G-LCS=0, V2XCNPC5=0, V2XCEPC5=0, V2X=0, 5G-UP CIoT=0, 5GSRVCC=0)
+          0x10 (5G ProSe-l2relay=0, 5G ProSe-dc=0, 5G ProSe-dd=0, ER-NSSAI=1, 5G-EHC-CP CIoT=0, multipleUP=0, WUSA=0, CAG=0)
+        UE security capability:
+          0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+          0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+        Requested NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        Last visited registered TAI:
+          MCC = 001
+          MNC = 01 
+          TAC = 0x000064
+        UE's usage setting = 0x01 (Data centric)
+        5GS update type = 0x01 (EPS-PNB-CIoT=no additional information, 5GS-PNB-CIoT=no additional information, NG-RAN-RCU=0, SMS requested=1)
+10:34:51.026 [NAS] UL 0001 5GMM: Registration request
+        0000:  7e 01 11 a9 69 70 83 7e  00 41 09 00 0b f2 00 f1  ~...ip.~.A......
+        0010:  10 80 01 01 49 ec 5a e4  2e 02 e0 e0 71 00 2b 7e  ....I.Z.....q.+~
+        0020:  00 41 09 00 0b f2 00 f1  10 80 01 01 49 ec 5a e4  .A..........I.Z.
+        0030:  10 03 04 00 10 2e 02 e0  e0 2f 02 01 01 52 00 f1  ........./...R..
+        0040:  10 00 00 64 18 01 01 53  01 01                    ...d...S..
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x1 (Integrity protected)
+        Auth code = 0x11a96970
+        Sequence number = 0x83
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x41 (Registration request)
+        5GS registration type:
+          Follow-on request bit = 1
+          Value = 1 (initial registration)
+        ngKSI:
+          TSC = 0
+          NAS key set identifier = 0
+        5GS mobile identity:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x49ec5ae4
+        UE security capability:
+          0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+          0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+        NAS message container:
+          Protocol discriminator = 0x7e (5GS Mobility Management)
+          Security header = 0x0 (Plain 5GS NAS message, not security protected)
+          Message type = 0x41 (Registration request)
+          5GS registration type:
+            Follow-on request bit = 1
+            Value = 1 (initial registration)
+          ngKSI:
+            TSC = 0
+            NAS key set identifier = 0
+          5GS mobile identity:
+            5G-GUTI
+              MCC = 001
+              MNC = 01 
+              AMF Region ID = 128
+              AMF Set ID = 4
+              AMF Pointer = 1
+              5G-TMSI = 0x49ec5ae4
+          5GMM capability:
+            0x04 (SGC=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=0, LPP=1, HO attach=0, S1 mode=0)
+            0x00 (RACS=0, NSSAA=0, 5G-LCS=0, V2XCNPC5=0, V2XCEPC5=0, V2X=0, 5G-UP CIoT=0, 5GSRVCC=0)
+            0x10 (5G ProSe-l2relay=0, 5G ProSe-dc=0, 5G ProSe-dd=0, ER-NSSAI=1, 5G-EHC-CP CIoT=0, multipleUP=0, WUSA=0, CAG=0)
+          UE security capability:
+            0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+            0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+          Requested NSSAI:
+            S-NSSAI
+              Length of S-NSSAI contents = 1 (SST)
+              SST = 0x01
+          Last visited registered TAI:
+            MCC = 001
+            MNC = 01 
+            TAC = 0x000064
+          UE's usage setting = 0x01 (Data centric)
+          5GS update type = 0x01 (EPS-PNB-CIoT=no additional information, 5GS-PNB-CIoT=no additional information, NG-RAN-RCU=0, SMS requested=1)
+10:34:51.026 [NAS] -  0001 New state : 5GMM-REGISTERED-INITIATED   CM-IDLE
+10:34:51.026 [RRC] UL 0001 00 CCCH-NR: RRC setup request
+        0000:  15 04 09 32 ce 26                                 ...2.&
+        {
+          message c1: rrcSetupRequest: {
+            rrcSetupRequest {
+              ue-Identity randomValue: '010100000100000010010011001011001110001'B,
+              establishmentCause mo-Signalling,
+              spare '0'B
+            }
+          }
+        }
+
+10:34:51.033 [PHY] UL 0001 00    -  176.19 PRACH: sequence_index=6 prb=0:12 symb=2:12 epre=0.0
+10:34:51.042 [PHY] DL 0001 00 010d  177.13 PDCCH: ss_id=1 cce_index=0 al=4 dci=1_0
+		rb_alloc=0x5e
+		time_domain_rsc=0
+		vrb_to_prb_map=0
+		mcs=2
+		tb_scaling=0
+10:34:51.042 [PHY] DL 0001 00 010d  177.13 PDSCH: harq=si prb=49:2 symb=1:13 CW0: tb_len=11 mod=2 rv_idx=0 cr=0.19 crc=OK snr=36.1 epre=-83.7
+10:34:51.042 [MAC] DL    - 00 RAR: rapid=6
+        	rapid=6
+        	  ta=5
+        	  ul_grant:
+        	    hopping_flag=0
+        	    riv=0x69
+        	    time_domain_rsc=2
+        	    mcs=4
+        	    tpc_command=3
+        	    csi_request=0
+        	  tc-rnti=0x479f
+10:34:51.042 [MAC] -  0001 00 ta=5 ul_grant=0x69246 tc_rnti=0x479f
+10:34:51.042 [MAC] UL 0001 00 LCID:52 len=6 PAD:len=1 
+10:34:51.042 [PHY] UL 0001 00 479f  177.18 PUSCH: harq=0 prb=105 symb=0:14 CW0: tb_len=9 mod=2 rv_idx=0 cr=0.30 retx=0
+10:34:51.048 [PHY] DL 0001 00 479f   178.5 PDCCH: ss_id=1 cce_index=0 al=4 dci=1_0
+		rb_alloc=0x3c0
+		time_domain_rsc=0
+		vrb_to_prb_map=0
+		mcs=6
+		ndi=1
+		rv_idx=0
+		harq_process=0
+		dai=0
+		tpc_command=1
+		pucch_rsc=0
+		harq_feedback_timing=3
+10:34:51.048 [PHY] DL 0001 00 479f   178.5 PDSCH: harq=0 prb=3:21 symb=1:13 k1=4 CW0: tb_len=277 mod=2 rv_idx=0 cr=0.44 retx=0 crc=OK snr=35.3 epre=-85.5
+10:34:51.048 [PHY] UL 0001 00 0000   178.9 PUCCH: format=1 prb=0 prb2=105 symb=0:14 cs=0 occ=0 ack=1
+10:34:51.048 [MAC] DL 0001 00 UECRI:15040932ce26 LCID:0 len=256 PAD:len=10 
+10:34:51.048 [RRC] DL 0001 00 CCCH-NR: RRC setup
+        0000:  20 40 04 07 da e0 04 80  20 c3 c0 00 f8 04 11 50   @...... ......P
+        0010:  7a d4 00 08 24 97 03 2a  00 05 ff ff 00 00 00 02  z...$..*........
+        0020:  0d c2 20 80 00 40 05 94  00 83 20 80 00 08 1a 60  .. ..@.... ....`
+        0030:  40 51 22 80 0a 92 06 00  00 4c d5 55 21 05 00 04  @Q"......L.U!...
+        0040:  10 30 81 48 43 07 12 00  00 92 a0 00 10 09 6a 00  .0.HC.........j.
+        0050:  02 00 9a a0 00 30 09 2a  02 04 00 96 a0 20 50 09  .....0.*..... P.
+        0060:  aa 02 06 34 30 a0 03 80  98 50 02 0c e5 68 00 24  ...40....P...h.$
+        0070:  ce c2 82 04 94 30 28 81  1a 1d 95 32 e6 80 d2 49  .....0(....2...I
+        0080:  0b 17 06 08 70 00 00 00  c7 fe 94 a4 e7 39 f9 40  ....p........9.@
+        0090:  b0 00 01 0c bb 00 00 00  00 00 00 4a d8 07 d0 42  ...........J...B
+        00a0:  45 6a a2 80 21 80 08 80  03 10 01 51 0f a4 81 00  Ej..!......Q....
+        00b0:  60 20 81 48 00 54 43 e9  20 40 18 10 20 92 00 15  ` .H.TC. @.. ...
+        00c0:  10 fa 48 10 06 06 08 14  80 05 44 3e 92 08 01 82  ..H.......D>....
+        00d0:  02 09 20 01 51 0f a4 82  00 08 00 00 00 82 18 08  .. .Q...........
+        00e0:  10 18 20 1c 19 00 05 49  02 00 00 00 40 08 00 10  .. ....I....@...
+        00f0:  0c 00 10 12 00 44 01 48  00 00 47 12 01 27 1c 80  .....D.H..G..'..
+        {
+          message c1: rrcSetup: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions rrcSetup: {
+              radioBearerConfig {
+                srb-ToAddModList {
+                  {
+                    srb-Identity 1
+                  }
+                }
+              },
+              masterCellGroup {
+                cellGroupId 0,
+                rlc-BearerToAddModList {
+                  {
+                    logicalChannelIdentity 1,
+                    servedRadioBearer srb-Identity: 1,
+                    mac-LogicalChannelConfig {
+                      ul-SpecificParameters {
+                        priority 1,
+                        prioritisedBitRate infinity,
+                        bucketSizeDuration ms5,
+                        logicalChannelGroup 0,
+                        schedulingRequestID 0,
+                        logicalChannelSR-Mask FALSE,
+                        logicalChannelSR-DelayTimerApplied FALSE
+                      }
+                    }
+                  }
+                },
+                mac-CellGroupConfig {
+                  schedulingRequestConfig {
+                    schedulingRequestToAddModList {
+                      {
+                        schedulingRequestId 0,
+                        sr-TransMax n64
+                      }
+                    }
+                  },
+                  bsr-Config {
+                    periodicBSR-Timer sf20,
+                    retxBSR-Timer sf320
+                  },
+                  tag-Config {
+                    tag-ToAddModList {
+                      {
+                        tag-Id 0,
+                        timeAlignmentTimer infinity
+                      }
+                    }
+                  },
+                  phr-Config setup: {
+                    phr-PeriodicTimer sf500,
+                    phr-ProhibitTimer sf200,
+                    phr-Tx-PowerFactorChange dB3,
+                    multiplePHR FALSE,
+                    dummy FALSE,
+                    phr-Type2OtherCell FALSE,
+                    phr-ModeOtherCG real
+                  },
+                  skipUplinkTxDynamic FALSE
+                },
+                physicalCellGroupConfig {
+                  pdsch-HARQ-ACK-Codebook dynamic
+                },
+                spCellConfig {
+                  spCellConfigDedicated {
+                    initialDownlinkBWP {
+                      pdcch-Config setup: {
+                        controlResourceSetToAddModList {
+                          {
+                            controlResourceSetId 2,
+                            frequencyDomainResources '111111111111111110000000000000000000000000000'B,
+                            duration 1,
+                            cce-REG-MappingType nonInterleaved: NULL,
+                            precoderGranularity sameAsREG-bundle
+                          }
+                        },
+                        searchSpacesToAddModList {
+                          {
+                            searchSpaceId 2,
+                            controlResourceSetId 2,
+                            monitoringSlotPeriodicityAndOffset sl1: NULL,
+                            monitoringSymbolsWithinSlot '10000000000000'B,
+                            nrofCandidates {
+                              aggregationLevel1 n0,
+                              aggregationLevel2 n4,
+                              aggregationLevel4 n0,
+                              aggregationLevel8 n0,
+                              aggregationLevel16 n0
+                            },
+                            searchSpaceType ue-Specific: {
+                              dci-Formats formats0-1-And-1-1
+                            }
+                          }
+                        }
+                      },
+                      pdsch-Config setup: {
+                        dmrs-DownlinkForPDSCH-MappingTypeA setup: {
+                          dmrs-AdditionalPosition pos1
+                        },
+                        tci-StatesToAddModList {
+                          {
+                            tci-StateId 0,
+                            qcl-Type1 {
+                              referenceSignal ssb: 0,
+                              qcl-Type typeD
+                            }
+                          }
+                        },
+                        resourceAllocation resourceAllocationType1,
+                        rbg-Size config1,
+                        prb-BundlingType staticBundling: {
+                          bundleSize wideband
+                        },
+                        zp-CSI-RS-ResourceToAddModList {
+                          {
+                            zp-CSI-RS-ResourceId 0,
+                            resourceMapping {
+                              frequencyDomainAllocation row4: '100'B,
+                              nrofPorts p4,
+                              firstOFDMSymbolInTimeDomain 4,
+                              cdm-Type fd-CDM2,
+                              density one: NULL,
+                              freqBand {
+                                startingRB 0,
+                                nrofRBs 108
+                              }
+                            },
+                            periodicityAndOffset slots80: 1
+                          }
+                        },
+                        p-ZP-CSI-RS-ResourceSet setup: {
+                          zp-CSI-RS-ResourceSetId 0,
+                          zp-CSI-RS-ResourceIdList {
+                            0
+                          }
+                        }
+                      }
+                    },
+                    firstActiveDownlinkBWP-Id 0,
+                    uplinkConfig {
+                      initialUplinkBWP {
+                        pucch-Config setup: {
+                          resourceSetToAddModList {
+                            {
+                              pucch-ResourceSetId 0,
+                              resourceList {
+                                0,
+                                1,
+                                2,
+                                3,
+                                4,
+                                5
+                              }
+                            },
+                            {
+                              pucch-ResourceSetId 1,
+                              resourceList {
+                                6,
+                                7
+                              }
+                            }
+                          },
+                          resourceToAddModList {
+                            {
+                              pucch-ResourceId 0,
+                              startingPRB 1,
+                              format format1: {
+                                initialCyclicShift 2,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0,
+                                timeDomainOCC 0
+                              }
+                            },
+                            {
+                              pucch-ResourceId 1,
+                              startingPRB 1,
+                              format format1: {
+                                initialCyclicShift 6,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0,
+                                timeDomainOCC 0
+                              }
+                            },
+                            {
+                              pucch-ResourceId 2,
+                              startingPRB 1,
+                              format format1: {
+                                initialCyclicShift 10,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0,
+                                timeDomainOCC 0
+                              }
+                            },
+                            {
+                              pucch-ResourceId 3,
+                              startingPRB 1,
+                              format format1: {
+                                initialCyclicShift 2,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0,
+                                timeDomainOCC 1
+                              }
+                            },
+                            {
+                              pucch-ResourceId 4,
+                              startingPRB 1,
+                              format format1: {
+                                initialCyclicShift 6,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0,
+                                timeDomainOCC 1
+                              }
+                            },
+                            {
+                              pucch-ResourceId 5,
+                              startingPRB 1,
+                              format format1: {
+                                initialCyclicShift 10,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0,
+                                timeDomainOCC 1
+                              }
+                            },
+                            {
+                              pucch-ResourceId 6,
+                              startingPRB 104,
+                              format format3: {
+                                nrofPRBs 1,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0
+                              }
+                            },
+                            {
+                              pucch-ResourceId 7,
+                              startingPRB 2,
+                              format format3: {
+                                nrofPRBs 1,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0
+                              }
+                            },
+                            {
+                              pucch-ResourceId 8,
+                              startingPRB 103,
+                              format format1: {
+                                initialCyclicShift 5,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0,
+                                timeDomainOCC 0
+                              }
+                            },
+                            {
+                              pucch-ResourceId 9,
+                              startingPRB 103,
+                              format format3: {
+                                nrofPRBs 1,
+                                nrofSymbols 14,
+                                startingSymbolIndex 0
+                              }
+                            }
+                          },
+                          format1 setup: {
+                          },
+                          format3 setup: {
+                            maxCodeRate zeroDot25,
+                            simultaneousHARQ-ACK-CSI true
+                          },
+                          schedulingRequestResourceToAddModList {
+                            {
+                              schedulingRequestResourceId 1,
+                              schedulingRequestID 0,
+                              periodicityAndOffset sl40: 8,
+                              resource 8
+                            }
+                          },
+                          dl-DataToUL-ACK {
+                            8,
+                            7,
+                            6,
+                            5,
+                            4,
+                            12,
+                            11
+                          }
+                        },
+                        pusch-Config setup: {
+                          txConfig codebook,
+                          dmrs-UplinkForPUSCH-MappingTypeA setup: {
+                            dmrs-AdditionalPosition pos1,
+                            transformPrecodingDisabled {
+                            }
+                          },
+                          pusch-PowerControl {
+                            msg3-Alpha alpha1,
+                            p0-AlphaSets {
+                              {
+                                p0-PUSCH-AlphaSetId 0,
+                                p0 0,
+                                alpha alpha1
+                              }
+                            },
+                            pathlossReferenceRSToAddModList {
+                              {
+                                pusch-PathlossReferenceRS-Id 0,
+                                referenceSignal ssb-Index: 0
+                              }
+                            },
+                            sri-PUSCH-MappingToAddModList {
+                              {
+                                sri-PUSCH-PowerControlId 0,
+                                sri-PUSCH-PathlossReferenceRS-Id 0,
+                                sri-P0-PUSCH-AlphaSetId 0,
+                                sri-PUSCH-ClosedLoopIndex i0
+                              }
+                            }
+                          },
+                          resourceAllocation resourceAllocationType1,
+                          codebookSubset nonCoherent,
+                          maxRank 1,
+                          uci-OnPUSCH setup: {
+                            betaOffsets semiStatic: {
+                              betaOffsetACK-Index1 9,
+                              betaOffsetACK-Index2 9,
+                              betaOffsetACK-Index3 9,
+                              betaOffsetCSI-Part1-Index1 7,
+                              betaOffsetCSI-Part1-Index2 7,
+                              betaOffsetCSI-Part2-Index1 7,
+                              betaOffsetCSI-Part2-Index2 7
+                            },
+                            scaling f1
+                          }
+                        },
+                        srs-Config setup: {
+                          srs-ResourceSetToAddModList {
+                            {
+                              srs-ResourceSetId 0,
+                              srs-ResourceIdList {
+                                0
+                              },
+                              resourceType aperiodic: {
+                                aperiodicSRS-ResourceTrigger 1,
+                                slotOffset 7
+                              },
+                              usage codebook,
+                              p0 -84,
+                              pathlossReferenceRS ssb-Index: 0
+                            }
+                          },
+                          srs-ResourceToAddModList {
+                            {
+                              srs-ResourceId 0,
+                              nrofSRS-Ports port1,
+                              transmissionComb n2: {
+                                combOffset-n2 0,
+                                cyclicShift-n2 0
+                              },
+                              resourceMapping {
+                                startPosition 0,
+                                nrofSymbols n1,
+                                repetitionFactor n1
+                              },
+                              freqDomainPosition 0,
+                              freqDomainShift 9,
+                              freqHopping {
+                                c-SRS 22,
+                                b-SRS 3,
+                                b-hop 0
+                              },
+                              groupOrSequenceHopping neither,
+                              resourceType aperiodic: {
+                              },
+                              sequenceId 500
+                            }
+                          }
+                        }
+                      },
+                      firstActiveUplinkBWP-Id 0,
+                      pusch-ServingCellConfig setup: {
+                      }
+                    },
+                    pdcch-ServingCellConfig setup: {
+                    },
+                    pdsch-ServingCellConfig setup: {
+                      nrofHARQ-ProcessesForPDSCH n16
+                    },
+                    csi-MeasConfig setup: {
+                      nzp-CSI-RS-ResourceToAddModList {
+                        {
+                          nzp-CSI-RS-ResourceId 0,
+                          resourceMapping {
+                            frequencyDomainAllocation row2: '100'H,
+                            nrofPorts p1,
+                            firstOFDMSymbolInTimeDomain 3,
+                            cdm-Type noCDM,
+                            density one: NULL,
+                            freqBand {
+                              startingRB 0,
+                              nrofRBs 108
+                            }
+                          },
+                          powerControlOffset 0,
+                          scramblingID 500,
+                          periodicityAndOffset slots80: 1,
+                          qcl-InfoPeriodicCSI-RS 0
+                        },
+                        {
+                          nzp-CSI-RS-ResourceId 1,
+                          resourceMapping {
+                            frequencyDomainAllocation row1: '4'H,
+                            nrofPorts p1,
+                            firstOFDMSymbolInTimeDomain 5,
+                            cdm-Type noCDM,
+                            density three: NULL,
+                            freqBand {
+                              startingRB 0,
+                              nrofRBs 108
+                            }
+                          },
+                          powerControlOffset 0,
+                          scramblingID 500,
+                          periodicityAndOffset slots80: 1,
+                          qcl-InfoPeriodicCSI-RS 0
+                        },
+                        {
+                          nzp-CSI-RS-ResourceId 2,
+                          resourceMapping {
+                            frequencyDomainAllocation row1: '4'H,
+                            nrofPorts p1,
+                            firstOFDMSymbolInTimeDomain 9,
+                            cdm-Type noCDM,
+                            density three: NULL,
+                            freqBand {
+                              startingRB 0,
+                              nrofRBs 108
+                            }
+                          },
+                          powerControlOffset 0,
+                          scramblingID 500,
+                          periodicityAndOffset slots80: 1,
+                          qcl-InfoPeriodicCSI-RS 0
+                        },
+                        {
+                          nzp-CSI-RS-ResourceId 3,
+                          resourceMapping {
+                            frequencyDomainAllocation row1: '4'H,
+                            nrofPorts p1,
+                            firstOFDMSymbolInTimeDomain 5,
+                            cdm-Type noCDM,
+                            density three: NULL,
+                            freqBand {
+                              startingRB 0,
+                              nrofRBs 108
+                            }
+                          },
+                          powerControlOffset 0,
+                          scramblingID 500,
+                          periodicityAndOffset slots80: 2,
+                          qcl-InfoPeriodicCSI-RS 0
+                        },
+                        {
+                          nzp-CSI-RS-ResourceId 4,
+                          resourceMapping {
+                            frequencyDomainAllocation row1: '4'H,
+                            nrofPorts p1,
+                            firstOFDMSymbolInTimeDomain 9,
+                            cdm-Type noCDM,
+                            density three: NULL,
+                            freqBand {
+                              startingRB 0,
+                              nrofRBs 108
+                            }
+                          },
+                          powerControlOffset 0,
+                          scramblingID 500,
+                          periodicityAndOffset slots80: 2,
+                          qcl-InfoPeriodicCSI-RS 0
+                        }
+                      },
+                      nzp-CSI-RS-ResourceSetToAddModList {
+                        {
+                          nzp-CSI-ResourceSetId 0,
+                          nzp-CSI-RS-Resources {
+                            0
+                          }
+                        },
+                        {
+                          nzp-CSI-ResourceSetId 1,
+                          nzp-CSI-RS-Resources {
+                            1,
+                            2,
+                            3,
+                            4
+                          },
+                          trs-Info true
+                        }
+                      },
+                      csi-IM-ResourceToAddModList {
+                        {
+                          csi-IM-ResourceId 0,
+                          csi-IM-ResourceElementPattern pattern1: {
+                            subcarrierLocation-p1 s8,
+                            symbolLocation-p1 4
+                          },
+                          freqBand {
+                            startingRB 0,
+                            nrofRBs 108
+                          },
+                          periodicityAndOffset slots80: 1
+                        }
+                      },
+                      csi-IM-ResourceSetToAddModList {
+                        {
+                          csi-IM-ResourceSetId 0,
+                          csi-IM-Resources {
+                            0
+                          }
+                        }
+                      },
+                      csi-ResourceConfigToAddModList {
+                        {
+                          csi-ResourceConfigId 0,
+                          csi-RS-ResourceSetList nzp-CSI-RS-SSB: {
+                            nzp-CSI-RS-ResourceSetList {
+                              0
+                            }
+                          },
+                          bwp-Id 0,
+                          resourceType periodic
+                        },
+                        {
+                          csi-ResourceConfigId 1,
+                          csi-RS-ResourceSetList csi-IM-ResourceSetList: {
+                            0
+                          },
+                          bwp-Id 0,
+                          resourceType periodic
+                        },
+                        {
+                          csi-ResourceConfigId 2,
+                          csi-RS-ResourceSetList nzp-CSI-RS-SSB: {
+                            nzp-CSI-RS-ResourceSetList {
+                              1
+                            }
+                          },
+                          bwp-Id 0,
+                          resourceType periodic
+                        }
+                      },
+                      csi-ReportConfigToAddModList {
+                        {
+                          reportConfigId 0,
+                          resourcesForChannelMeasurement 0,
+                          csi-IM-ResourcesForInterference 1,
+                          reportConfigType periodic: {
+                            reportSlotConfig slots80: 9,
+                            pucch-CSI-ResourceList {
+                              {
+                                uplinkBandwidthPartId 0,
+                                pucch-Resource 9
+                              }
+                            }
+                          },
+                          reportQuantity cri-RI-PMI-CQI: NULL,
+                          reportFreqConfiguration {
+                            cqi-FormatIndicator widebandCQI,
+                            pmi-FormatIndicator widebandPMI
+                          },
+                          timeRestrictionForChannelMeasurements notConfigured,
+                          timeRestrictionForInterferenceMeasurements notConfigured,
+                          groupBasedBeamReporting disabled: {
+                          },
+                          cqi-Table table2,
+                          subbandSize value1
+                        }
+                      }
+                    },
+                    tag-Id 0
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.048 [NAS] -  0001 New state : 5GMM-REGISTERED-INITIATED   CM-CONNECTED
+10:34:51.048 [RRC] UL 0001 00 DCCH-NR: RRC setup complete
+        0000:  10 00 12 9f 80 44 6a 5a  5c 20 df 80 10 42 40 02  .....DjZ\ ...B@.
+        0010:  fc 80 3c 44 20 00 40 52  7b 16 b9 0b 80 b8 38 1c  ..<D .@R{.....8.
+        0020:  40 0a df 80 10 42 40 02  fc 80 3c 44 20 00 40 52  @....B@...<D .@R
+        0030:  7b 16 b9 04 00 c1 00 04  0b 80 b8 38 0b c0 80 40  {..........8...@
+        0040:  54 80 3c 44 00 00 19 06  00 40 54 c0 40 40        T.<D.....@T.@@
+        {
+          message c1: rrcSetupComplete: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions rrcSetupComplete: {
+              selectedPLMN-Identity 1,
+              dedicatedNAS-Message '7E0111A96970837E004109000BF200F11080010149EC5AE42E02E0E071002B7E004109000BF200F11080010149EC5AE410030400102E02E0E02F0201015200F110000064180101530101'H
+            }
+          }
+        }
+
+10:34:51.067 [PHY] UL 0001 00 479f   180.8 PUCCH: format=1 prb=103 symb=0:14 cs=5 occ=0 sr=1
+10:34:51.068 [PHY] UL 0001 00 479f   180.9 PUCCH: format=3 prb=103 symb=0:14 csi=1111
+10:34:51.073 [PHY] DL 0001 00 479f  180.15 PDCCH: ss_id=2 cce_index=4 al=2 dci=0_1 k2=4
+		rb_alloc=0xd0
+		time_domain_rsc=1
+		mcs=28
+		ndi=1
+		rv_idx=0
+		harq_process=0
+		dai=3
+		tpc_command=1
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+		ul_sch_indicator=1
+10:34:51.073 [PDCP] UL 0001 SRB1 SN=0
+10:34:51.073 [RLC] UL 0001 SRB1 D/C=1 P=1 SI=00 SN=0
+10:34:51.073 [MAC] UL 0001 00 LCID:1 len=86 SBSR:lcg=0 bs=0 SE PHR:ph=63 pc=53 PAD:len=123 
+10:34:51.073 [PHY] UL 0001 00 479f  180.19 PUSCH: harq=0 prb=102:2 symb=0:14 CW0: tb_len=217 mod=6 rv_idx=0 cr=0.93 retx=0
+10:34:51.078 [PHY] DL 0001 00 479f   181.6 PDCCH: ss_id=2 cce_index=10 al=2 dci=1_1
+		rb_alloc=0x69
+		time_domain_rsc=0
+		mcs1=6
+		ndi1=0
+		rv_idx1=0
+		harq_process=0
+		dai=0
+		tpc_command=1
+		pucch_rsc=0
+		harq_feedback_timing=5
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+10:34:51.079 [PHY] DL 0001 00 479f   181.6 PDSCH: harq=0 prb=105 symb=1:13 k1=12 CW0: tb_len=15 mod=2 rv_idx=0 cr=0.44 retx=0 crc=OK snr=36.2 epre=-81.2
+10:34:51.079 [MAC] DL 0001 00 LCID:1 len=3 PAD:len=9 
+10:34:51.079 [RLC] DL 0001 SRB1 D/C=0 CPT=0 ACK_SN=1
+10:34:51.080 [PHY] DL 0001 00 479f  181.10 PDCCH: ss_id=2 cce_index=2 al=2 dci=1_1
+		rb_alloc=0xd2
+		time_domain_rsc=0
+		mcs1=6
+		ndi1=1
+		rv_idx1=0
+		harq_process=1
+		dai=1
+		tpc_command=1
+		pucch_rsc=0
+		harq_feedback_timing=0
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+10:34:51.081 [PHY] DL 0001 00 479f  181.10 PDSCH: harq=1 prb=104:2 symb=1:13 k1=8 CW0: tb_len=32 mod=2 rv_idx=0 cr=0.44 retx=0 crc=OK snr=34.9 epre=-81.2
+10:34:51.081 [MAC] DL 0001 00 LCID:1 len=11 PAD:len=18 
+10:34:51.081 [RLC] DL 0001 SRB1 D/C=1 P=1 SI=00 SN=0
+10:34:51.081 [PDCP] DL 0001 SRB1 SN=0
+10:34:51.081 [RRC] DL 0001 00 DCCH-NR: Security mode command
+        0000:  20 08 10                                           ..
+        {
+          message c1: securityModeCommand: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions securityModeCommand: {
+              securityConfigSMC {
+                securityAlgorithmConfig {
+                  cipheringAlgorithm nea0,
+                  integrityProtAlgorithm nia2
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.081 [RRC] UL 0001 00 DCCH-NR: Security mode complete
+        0000:  28 00                                             (.
+        {
+          message c1: securityModeComplete: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions securityModeComplete: {
+            }
+          }
+        }
+
+10:34:51.082 [PHY] UL 0001 00 479f  181.18 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11
+10:34:51.087 [PHY] UL 0001 00 479f   182.8 PUCCH: format=1 prb=103 symb=0:14 cs=5 occ=0 sr=1
+10:34:51.093 [PHY] DL 0001 00 479f  182.15 PDCCH: ss_id=2 cce_index=4 al=2 dci=0_1 k2=4
+		rb_alloc=0xd0
+		time_domain_rsc=1
+		mcs=28
+		ndi=0
+		rv_idx=0
+		harq_process=0
+		dai=3
+		tpc_command=1
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+		ul_sch_indicator=1
+10:34:51.093 [RLC] UL 0001 SRB1 D/C=0 CPT=0 ACK_SN=1
+10:34:51.093 [PDCP] UL 0001 SRB1 SN=1
+10:34:51.093 [RLC] UL 0001 SRB1 D/C=1 P=1 SI=00 SN=1
+10:34:51.093 [MAC] UL 0001 00 LCID:1 len=3 LCID:1 len=10 SBSR:lcg=0 bs=0 PAD:len=197 
+10:34:51.093 [PHY] UL 0001 00 479f  182.19 PUSCH: harq=0 prb=102:2 symb=0:14 CW0: tb_len=217 mod=6 rv_idx=0 cr=0.93 retx=0
+10:34:51.098 [PHY] DL 0001 00 479f   183.6 PDCCH: ss_id=2 cce_index=10 al=2 dci=1_1
+		rb_alloc=0x6a
+		time_domain_rsc=0
+		mcs1=6
+		ndi1=1
+		rv_idx1=0
+		harq_process=0
+		dai=0
+		tpc_command=1
+		pucch_rsc=0
+		harq_feedback_timing=5
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+10:34:51.099 [PHY] DL 0001 00 479f   183.6 PDSCH: harq=0 prb=0:2 symb=1:13 k1=12 CW0: tb_len=32 mod=2 rv_idx=0 cr=0.44 retx=0 crc=OK snr=34.3 epre=-85.7
+10:34:51.099 [MAC] DL 0001 00 LCID:1 len=3 LCID:1 len=18 PAD:len=6 
+10:34:51.099 [RLC] DL 0001 SRB1 D/C=0 CPT=0 ACK_SN=2
+10:34:51.099 [RLC] DL 0001 SRB1 D/C=1 P=1 SI=00 SN=1
+10:34:51.099 [PDCP] DL 0001 SRB1 SN=1
+10:34:51.099 [RRC] DL 0001 00 DCCH-NR: UE capability enquiry
+        0000:  30 42 01 20 01 01 34 00  58 00                    0B. ..4.X.
+        {
+          message c1: ueCapabilityEnquiry: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions ueCapabilityEnquiry: {
+              ue-CapabilityRAT-RequestList {
+                {
+                  rat-Type nr,
+                  capabilityRequestFilter {
+                    frequencyBandListFilter {
+                      bandInformationNR: {
+                        bandNR 78
+                      }
+                    }
+                  }
+                }
+              },
+              ue-CapabilityEnquiryExt {
+                nonCriticalExtension {
+                  rrc-SegAllowed-r16 enabled
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.102 [PHY] UL 0001 00 479f  183.18 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=1
+10:34:51.103 [RRC] UL 0001 00 DCCH-NR: UE capability information
+        0000:  48 82 1d b0 68 0c e8 11  d3 96 80 b7 ef 60 e1 a8  H...h........`..
+        0010:  00 00 b0 49 8b 80 00 c1  f8 68 00 63 7f e0 02 e0  ...I.....h.c....
+        0020:  01 31 71 36 40 00 00 42  a0 00 6a d0 60 00 30 03  .1q6@..B..j.`.0.
+        0030:  d0 38 f2 1c f8 00 01 05  c0 0f e0 00 70 03 f8 00  .8..........p...
+        0040:  00 40 0e 26 80 00 00 00  10 13 4a c0 00 00 07 00  .@.&......J.....
+        0050:  80 9d f0 00 00 00 00 00  00 32 62 80 00 80 00 04  .........2b.....
+        0060:  b2 ca 00 0e 4d 05 1b 00  00 2d 00 3c 00 04 00 00  ....M....-.<....
+        0070:  00 10 02 00 40 91 2a 80  58 00                    ....@.*.X.
+        {
+          message c1: ueCapabilityInformation: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions ueCapabilityInformation: {
+              ue-CapabilityRAT-ContainerList {
+                {
+                  rat-Type nr,
+                  ue-CapabilityRAT-Container {
+                    accessStratumRelease rel15,
+                    pdcp-Parameters {
+                      supportedROHC-Profiles {
+                        profile0x0000 TRUE,
+                        profile0x0001 TRUE,
+                        profile0x0002 TRUE,
+                        profile0x0003 FALSE,
+                        profile0x0004 TRUE,
+                        profile0x0006 FALSE,
+                        profile0x0101 FALSE,
+                        profile0x0102 FALSE,
+                        profile0x0103 FALSE,
+                        profile0x0104 FALSE
+                      },
+                      maxNumberROHC-ContextSessions cs16,
+                      outOfOrderDelivery supported,
+                      shortSN supported
+                    },
+                    rlc-Parameters {
+                      am-WithShortSN supported,
+                      um-WithShortSN supported,
+                      um-WithLongSN supported
+                    },
+                    mac-Parameters {
+                      mac-ParametersXDD-Diff {
+                        logicalChannelSR-DelayTimer supported,
+                        longDRX-Cycle supported,
+                        shortDRX-Cycle supported
+                      }
+                    },
+                    phy-Parameters {
+                      phy-ParametersCommon {
+                        dynamicHARQ-ACK-Codebook supported,
+                        spatialBundlingHARQ-ACK supported,
+                        dynamicBetaOffsetInd-HARQ-ACK-CSI supported,
+                        ra-Type0-PUSCH supported,
+                        dynamicSwitchRA-Type0-1-PDSCH supported,
+                        dynamicSwitchRA-Type0-1-PUSCH supported,
+                        pdsch-MappingTypeA supported,
+                        pdsch-MappingTypeB supported,
+                        interleavingVRB-ToPRB-PDSCH supported,
+                        type1-PUSCH-RepetitionMultiSlots supported,
+                        type2-PUSCH-RepetitionMultiSlots supported,
+                        pusch-RepetitionMultiSlots supported,
+                        pdsch-RepetitionMultiSlots supported,
+                        configuredUL-GrantType1 supported,
+                        configuredUL-GrantType2 supported,
+                        rateMatchingResrcSetSemi-Static supported,
+                        rateMatchingResrcSetDynamic supported,
+                        bwp-SwitchingDelay type1,
+                        rateMatchingCtrlResrcSetDynamic supported,
+                        maxLayersMIMO-Indication supported
+                      },
+                      phy-ParametersFRX-Diff {
+                        twoFL-DMRS '11'B,
+                        supportedDMRS-TypeDL type1And2,
+                        supportedDMRS-TypeUL type1And2,
+                        onePortsPTRS '11'B,
+                        pucch-F2-WithFH supported,
+                        pucch-F3-WithFH supported,
+                        pucch-F4-WithFH supported,
+                        pusch-HalfPi-BPSK supported,
+                        pucch-F3-4-HalfPi-BPSK supported,
+                        mux-SR-HARQ-ACK-CSI-PUCCH-OncePerSlot {
+                          sameSymbol supported
+                        },
+                        mux-SR-HARQ-ACK-PUCCH supported,
+                        dl-SchedulingOffset-PDSCH-TypeA supported,
+                        dl-SchedulingOffset-PDSCH-TypeB supported,
+                        ul-SchedulingOffset supported,
+                        dl-64QAM-MCS-TableAlt supported,
+                        ul-64QAM-MCS-TableAlt supported,
+                        cqi-TableAlt supported,
+                        oneFL-DMRS-TwoAdditionalDMRS-UL supported,
+                        twoFL-DMRS-TwoAdditionalDMRS-UL supported,
+                        oneFL-DMRS-ThreeAdditionalDMRS-UL supported
+                      },
+                      phy-ParametersFR1 {
+                        pdsch-256QAM-FR1 supported
+                      }
+                    },
+                    rf-Parameters {
+                      supportedBandListNR {
+                        {
+                          bandNR 78,
+                          mimo-ParametersPerBand {
+                            pusch-TransCoherence fullCoherent,
+                            beamManagementSSB-CSI-RS {
+                              maxNumberSSB-CSI-RS-ResourceOneTx n32,
+                              maxNumberCSI-RS-Resource n0,
+                              maxNumberCSI-RS-ResourceTwoTx n0,
+                              maxNumberAperiodicCSI-RS-Resource n0
+                            },
+                            codebookParameters {
+                              type1 {
+                                singlePanel {
+                                  supportedCSI-RS-ResourceList {
+                                    {
+                                      maxNumberTxPortsPerResource p32,
+                                      maxNumberResourcesPerBand 1,
+                                      totalNumberTxPortsPerBand 32
+                                    }
+                                  },
+                                  modes mode1andMode2,
+                                  maxNumberCSI-RS-PerResourceSet 1
+                                }
+                              }
+                            },
+                            csi-RS-IM-ReceptionForFeedback {
+                              maxConfigNumberNZP-CSI-RS-PerCC 8,
+                              maxConfigNumberPortsAcrossNZP-CSI-RS-PerCC 32,
+                              maxConfigNumberCSI-IM-PerCC n4,
+                              maxNumberSimultaneousNZP-CSI-RS-PerCC 8,
+                              totalNumberPortsSimultaneousNZP-CSI-RS-PerCC 64
+                            },
+                            csi-ReportFramework {
+                              maxNumberPeriodicCSI-PerBWP-ForCSI-Report 1,
+                              maxNumberAperiodicCSI-PerBWP-ForCSI-Report 1,
+                              maxNumberSemiPersistentCSI-PerBWP-ForCSI-Report 0,
+                              maxNumberPeriodicCSI-PerBWP-ForBeamReport 1,
+                              maxNumberAperiodicCSI-PerBWP-ForBeamReport 1,
+                              maxNumberAperiodicCSI-triggeringStatePerCC n3,
+                              maxNumberSemiPersistentCSI-PerBWP-ForBeamReport 0,
+                              simultaneousCSI-ReportsPerCC 5
+                            }
+                          },
+                          bwp-WithoutRestriction supported,
+                          bwp-SameNumerology upto4,
+                          pusch-256QAM supported,
+                          rateMatchingLTE-CRS supported,
+                          channelBWs-DL fr1: {
+                            scs-15kHz '0000000000'B,
+                            scs-30kHz '1111111000'B,
+                            scs-60kHz '0000000000'B
+                          },
+                          channelBWs-UL fr1: {
+                            scs-15kHz '0000000000'B,
+                            scs-30kHz '1111111000'B,
+                            scs-60kHz '0000000000'B
+                          }
+                        }
+                      },
+                      supportedBandCombinationList {
+                        {
+                          bandList {
+                            nr: {
+                              bandNR 78,
+                              ca-BandwidthClassDL-NR a,
+                              ca-BandwidthClassUL-NR a
+                            }
+                          },
+                          featureSetCombination 0
+                        }
+                      },
+                      appliedFreqBandListFilter {
+                        bandInformationNR: {
+                          bandNR 78
+                        }
+                      },
+                      supportedBandCombinationList-v1540 {
+                        {
+                          bandList-v1540 {
+                            {
+                              srs-TxSwitch {
+                                supportedSRS-TxPortSwitch notSupported
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    featureSets {
+                      featureSetsDownlink {
+                        {
+                          featureSetListPerDownlinkCC {
+                            1
+                          }
+                        }
+                      },
+                      featureSetsDownlinkPerCC {
+                        {
+                          supportedSubcarrierSpacingDL kHz30,
+                          supportedBandwidthDL fr1: mhz40,
+                          maxNumberMIMO-LayersPDSCH twoLayers,
+                          supportedModulationOrderDL qam256
+                        }
+                      },
+                      featureSetsUplink {
+                        {
+                          featureSetListPerUplinkCC {
+                            1
+                          },
+                          supportedSRS-Resources {
+                            maxNumberAperiodicSRS-PerBWP n16,
+                            maxNumberAperiodicSRS-PerBWP-PerSlot 6,
+                            maxNumberPeriodicSRS-PerBWP n16,
+                            maxNumberPeriodicSRS-PerBWP-PerSlot 6,
+                            maxNumberSemiPersistentSRS-PerBWP n16,
+                            maxNumberSemiPersistentSRS-PerBWP-PerSlot 6,
+                            maxNumberSRS-Ports-PerResource n1
+                          }
+                        }
+                      },
+                      featureSetsUplinkPerCC {
+                        {
+                          supportedSubcarrierSpacingUL kHz30,
+                          supportedBandwidthUL fr1: mhz40,
+                          mimo-CB-PUSCH {
+                            maxNumberMIMO-LayersCB-PUSCH oneLayer,
+                            maxNumberSRS-ResourcePerSet 1
+                          },
+                          maxNumberMIMO-LayersNonCB-PUSCH oneLayer,
+                          supportedModulationOrderUL qam256
+                        }
+                      },
+                      featureSetsDownlink-v1540 {
+                        {
+                          oneFL-DMRS-TwoAdditionalDMRS-DL supported,
+                          additionalDMRS-DL-Alt supported,
+                          twoFL-DMRS-TwoAdditionalDMRS-DL supported,
+                          oneFL-DMRS-ThreeAdditionalDMRS-DL supported
+                        }
+                      },
+                      featureSetsUplinkPerCC-v1540 {
+                        {
+                          mimo-NonCB-PUSCH {
+                            maxNumberSRS-ResourcePerSet 1,
+                            maxNumberSimultaneousSRS-ResourceTx 1
+                          }
+                        }
+                      }
+                    },
+                    featureSetCombinations {
+                      {
+                        {
+                          nr: {
+                            downlinkSetNR 1,
+                            uplinkSetNR 1
+                          }
+                        }
+                      }
+                    },
+                    nonCriticalExtension {
+                      nonCriticalExtension {
+                        ims-Parameters {
+                          ims-ParametersFRX-Diff {
+                            voiceOverNR supported
+                          }
+                        },
+                        nonCriticalExtension {
+                          nonCriticalExtension {
+                            receivedFilters {
+                              nonCriticalExtension {
+                                rrc-SegAllowed-r16 enabled
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+

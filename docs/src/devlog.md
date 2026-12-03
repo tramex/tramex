@@ -887,7 +887,24 @@ pub enum SearchDirection {
 - **Uplink (UL/TO)**: Search backward first (carrier came before because the ENB/GNB is reading encapsulation with lower level first)
 - **Downlink (DL/FROM)**: Search forward first (carrier comes after because the ENB/GNB is encapsulating higher level first)
 
-> **Known inconsistency:** the default `SearchDirection::from_direction` maps `FROM` to `BackwardFirst` and `TO` to `ForwardFirst`, the opposite of the rule above. `NgapToNasRule` and `ToPhyRule` override `preferred_direction()` to follow UL/TO → backward, DL/FROM → forward. A comment marks it in the code; harmonising the default is left for later.
+The rule above is the gNB view. The direction actually depends on the **log perspective** (`FileMetadata::source`: UE, ENB/gNB or MME, read from the `# lteue/lteenb/ltemme version` header or the `src`/`model` field of `# Metadata:`), stored in `AssociationRules::perspective`:
+
+- **Received message**: its carrier (parent) is logged before it, the messages it carries (children) after.
+- **Sent message**: the carried messages (children) are logged before it, its carrier (parent) after.
+- UL is received by the gNB and the MME and sent by the UE; DL is the opposite. TO/FROM are relative to the logging node (FROM = received, TO = sent).
+
+`SearchDirection::for_relation(perspective, direction, search_parent)` returns backward when `received == search_parent`. This is the default `preferred_direction()`; `ToPhyRule` uses its strict variant (`.strict()` → `…Only`).
+
+| Perspective | Example | Search |
+|-------------|---------|--------|
+| gNB | UL MAC → PHY | backward |
+| gNB | DL MAC → PHY | forward |
+| UE | DL MAC → PHY | backward |
+| UE | UL MAC → PHY | forward |
+| gNB / MME | NGAP TO → NAS child | backward |
+| gNB / MME | NGAP FROM → NAS child | forward |
+
+The former "inconsistency" between `from_direction` (FROM → backward) and `NgapToNasRule` (FROM → forward) came from the first searching a parent and the second a child; `for_relation` covers both and the overrides were removed.
 
 #### 7.1.4. Message Filtering
 

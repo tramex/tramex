@@ -1423,10 +1423,9 @@ impl EventSubscriber for ResourceBlocks {
         self.num_prbs = metadata.n_rb.map(|v| v as usize).unwrap_or(DEFAULT_NUM_PRBS);
         self.slots_per_subframe = metadata
             .dl_mu
-            .and_then(|mu| 1u8.checked_shl(u32::from(mu)))
+            .and_then(|mu| 1u8.checked_shl(u32::from(mu))) // = 2**dl_mu
             .filter(|slots| slots.checked_mul(DEFAULT_SUBFRAME_PER_FRAME as u8).is_some())
             .unwrap_or(DEFAULT_SLOTS_PER_SUBFRAME);
-        println!("slots_per_subframe: {}", self.slots_per_subframe);
         self.needs_rebuild = true;
         self.update_ssb_config_from_metadata(&metadata.ssb_info);
     }
