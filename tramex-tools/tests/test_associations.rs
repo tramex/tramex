@@ -13,7 +13,7 @@ fn get_path(p: &str) -> String {
     Path::new(filename).parent().unwrap().join(p).to_string_lossy().to_string()
 }
 
-const NB_EVENTS: usize = 20;
+const NB_EVENTS: usize = 22;
 #[test]
 fn test_nas_rrc_associations() {
     // Read and parse the log file like other tests
@@ -103,6 +103,14 @@ fn test_nas_rrc_associations() {
     assert!(
         data.events[19].relation.get_child_indices() == Some(&vec![18]),
         "Child index of trace 19 should be 18"
+    );
+    assert!(
+        data.events[20].relation.get_child_indices() == Some(&vec![21]),
+        "Child index of trace 20 should be 21"
+    );
+    assert!(
+        data.events[21].relation.get_parent_indices() == Some(&vec![20]),
+        "Parent index of trace 21 should be 20"
     );
 }
 
@@ -204,4 +212,49 @@ fn test_phy_associations() {
             assert!(!trace.relation.has_parent(), "PHY trace {} should have no parent", idx);
         }
     }
+}
+
+#[test]
+fn test_ue_phy_associations() {
+    let filename = &get_path("ue_phy_associations.log");
+    let content = std::fs::read_to_string(filename).unwrap();
+    let mut file = File::new_file_content(filename.into(), content);
+    let mut data: Data = Default::default();
+
+    let mut parse_errors = Vec::new();
+    while !file.full_read {
+        if let Err(e) = file.get_more_data(Layers::all_debug(), &mut data) {
+            parse_errors.extend(e);
+        }
+    }
+    assert!(parse_errors.is_empty(), "Parse errors: {:?}", parse_errors);
+
+    // The log is a UE export: search directions must follow the UE perspective
+    assert_eq!(
+        data.metadata.source,
+        Some(tramex_tools::interface::types::SourceLog::UE)
+    );
+    let mut rules = AssociationRules::new();
+    rules.set_perspective(data.metadata.source.unwrap_or_default());
+    data.compute_all_associations(&rules);
+
+    // SIB1 is received: its harq=si PDSCH carrier is logged just before it
+    let pdsch_si = idx_of(&data, "176.0 PDSCH: harq=si");
+    parents_contain(&data, "BCCH-NR: SIB1", pdsch_si);
+
+    // MIB is carried on PBCH which is not logged: no PHY parent
+    let mib = idx_of(&data, "BCCH-BCH-NR: MIB");
+    assert!(!data.events[mib].relation.has_parent(), "MIB should have no parent");
+
+    // UL sent at 10:34:51.073: the PUSCH carrier is logged after the SDUs
+    let pusch_180_19 = idx_of(&data, "180.19 PUSCH");
+    parents_contain(&data, "PDCP] UL 0001 SRB1 SN=0", pusch_180_19);
+    parents_contain(&data, "RLC] UL 0001 SRB1 D/C=1 P=1 SI=00 SN=0", pusch_180_19);
+    parents_contain(&data, "LCID:1 len=86", pusch_180_19);
+
+    // DL received at 10:34:51.081: the PDSCH carrier is logged before the SDUs (not the PDCCH)
+    let pdsch_181_10 = idx_of(&data, "181.10 PDSCH");
+    parents_contain(&data, "LCID:1 len=11", pdsch_181_10);
+    parents_contain(&data, "RLC] DL 0001 SRB1 D/C=1 P=1 SI=00 SN=0", pdsch_181_10);
+    parents_contain(&data, "PDCP] DL 0001 SRB1 SN=0", pdsch_181_10);
 }

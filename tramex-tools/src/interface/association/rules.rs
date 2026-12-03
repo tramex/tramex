@@ -3,11 +3,15 @@
 use crate::data::{AdditionalInfos, Trace};
 use crate::interface::layer::Layer;
 use crate::interface::parser::parser_phy::{PHYChannelData, PHYChannelType};
-use crate::interface::types::Direction;
+use crate::interface::types::{Direction, SourceLog};
+
+/// Search window for the protocol rules (max number of traces searched in each
+/// direction for NAS→RRC / NGAP→NAS associations).
+pub const ASSOCIATION_SEARCH_WINDOW: usize = 10;
 
 /// Search window for the ToPhyRule (max number of traces between a higher-layer
 /// trace and the PHY trace that carries it). Must be >= the largest rule window_size.
-pub const PHY_SEARCH_WINDOW: usize = 32;
+pub const ASSOCIATION_SEARCH_WINDOW_PHY: usize = 64;
 
 /// Preferred search direction when looking for related traces
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -24,21 +28,48 @@ pub enum SearchDirection {
 }
 
 impl SearchDirection {
-    /// Determine preferred direction based on trace direction
-    /// UL messages: parent likely before (decapsulation happened)
-    /// DL messages: parent likely after (encapsulation will happen)
-    ///
-    /// NOTE: the mapping is inconsistent with the PHY-related rules:
-    /// here FROM maps to BackwardFirst and TO to ForwardFirst, while
-    /// NgapToNasRule and ToPhyRule treat UL/TO as backward and DL/FROM
-    /// as forward. To be harmonised later (no behaviour change intended).
-    pub fn from_direction(direction: &Direction) -> Self {
+    /// Whether the logging node received (true) or sent (false) a message.
+    /// UL is received by the eNB/gNB and the MME and sent by the UE; DL the opposite.
+    /// TO/FROM (NGAP, S1AP, GTPU…) are relative to the logging node: FROM = received, TO = sent.
+    pub fn is_received(perspective: SourceLog, direction: &Direction) -> Option<bool> {
         match direction {
-            Direction::UL | Direction::FROM => SearchDirection::BackwardFirst,
-            Direction::DL | Direction::TO => SearchDirection::ForwardFirst,
-            Direction::NA => SearchDirection::BackwardFirst,
+            Direction::UL => Some(!matches!(perspective, SourceLog::UE)),
+            Direction::DL => Some(matches!(perspective, SourceLog::UE)),
+            Direction::FROM => Some(true),
+            Direction::TO => Some(false),
+            Direction::NA => None,
         }
     }
+
+    /// Preferred search direction for a relation.
+    /// Received message: the carrier (parent) is logged before it, the carried (child) after.
+    /// Sent message: the carried (child) is logged before it, the carrier (parent) after.
+    /// Unknown direction (NA) → BackwardFirst.
+    pub fn for_relation(perspective: SourceLog, direction: &Direction, search_parent: bool) -> Self {
+        match Self::is_received(perspective, direction) {
+            Some(received) if received == search_parent => SearchDirection::BackwardFirst,
+            Some(_) => SearchDirection::ForwardFirst,
+            None => SearchDirection::BackwardFirst,
+        }
+    }
+
+    /// BackwardFirst → BackwardOnly, ForwardFirst → ForwardOnly (Only variants unchanged).
+    pub fn strict(self) -> Self {
+        match self {
+            SearchDirection::BackwardFirst => SearchDirection::BackwardOnly,
+            SearchDirection::ForwardFirst => SearchDirection::ForwardOnly,
+            other => other,
+        }
+    }
+}
+
+/// Message name of `trace` is in `valid` (case-insensitive); an empty list accepts every message
+pub fn message_allowed(trace: &Trace, valid: &[&str]) -> bool {
+    valid.is_empty()
+        || trace
+            .additional_infos
+            .get_message_name()
+            .is_some_and(|name| valid.iter().any(|v| name.eq_ignore_ascii_case(v)))
 }
 
 /// Trait for defining association rules between trace types
@@ -50,8 +81,9 @@ pub trait AssociationRule: Send + Sync {
     fn target_layer(&self) -> Layer;
 
     /// Return false to skip the search entirely for this source trace.
-    fn applies_to(&self, _source: &Trace) -> bool {
-        true
+    /// Default: the source message must be in `valid_source_messages`.
+    fn applies_to(&self, source: &Trace) -> bool {
+        source.layer == self.source_layer()
     }
 
     /// Check if two traces are related according to this rule.
@@ -65,27 +97,28 @@ pub trait AssociationRule: Send + Sync {
     fn matches(&self, trace: &Trace, candidate: &Trace) -> bool;
 
     /// Get the preferred search direction based on the source trace
-    fn preferred_direction(&self, source: &Trace) -> SearchDirection {
-        source
-            .additional_infos
-            .get_direction()
-            .map(|d| SearchDirection::from_direction(&d))
-            .unwrap_or_default()
+    fn preferred_direction(&self, source: &Trace, perspective: SourceLog) -> SearchDirection {
+        let direction = if source.direction == Direction::NA {
+            source.additional_infos.get_direction().unwrap_or(Direction::NA)
+        } else {
+            source.direction.clone()
+        };
+        SearchDirection::for_relation(perspective, &direction, self.source_is_child())
     }
 
     /// Get the window size (max number of traces to search in each direction)
     fn window_size(&self) -> usize {
-        10 // Default window size for searching related traces
+        ASSOCIATION_SEARCH_WINDOW // Default window size for searching related traces
     }
 
-    /// Filter for valid source message names (if empty, all messages are valid)
-    /// This is checked before attempting to match
+    /// Filter for valid source message names (if empty, all messages are valid).
+    /// Checked by the default `applies_to`.
     fn valid_source_messages(&self) -> &[&str] {
         &[] // Empty means all source messages are valid
     }
 
-    /// Filter for valid target message names (if empty, all messages are valid)
-    /// This is checked before attempting to match
+    /// Filter for valid target message names (if empty, all messages are valid).
+    /// Checked in `matches` with `message_allowed`.
     fn valid_target_messages(&self) -> &[&str] {
         &[] // Empty means all target messages are valid
     }
@@ -102,6 +135,8 @@ pub trait AssociationRule: Send + Sync {
 pub struct AssociationRules {
     /// Rules
     rules: Vec<Box<dyn AssociationRule>>,
+    /// Node that produced the logs (perspective for search direction)
+    perspective: SourceLog,
 }
 
 impl Default for AssociationRules {
@@ -117,10 +152,13 @@ impl AssociationRules {
         for l in [Layer::MAC, Layer::RLC, Layer::PDCP, Layer::RRC, Layer::NAS] {
             rules.push(Box::new(ToPhyRule::new(l)));
         }
-        Self { rules }
+        Self {
+            rules,
+            perspective: SourceLog::default(),
+        }
     }
 
-    #[doc = "Create rules with configurable protocol and PHY search windows."]
+    /// Create rules with configurable protocol and PHY search windows
     pub fn with_windows(protocol_window: usize, phy_window: usize) -> Self {
         let mut nas = NasToRrcRule::new();
         nas.search_window = protocol_window;
@@ -133,10 +171,23 @@ impl AssociationRules {
                 search_window: phy_window,
             }));
         }
-        Self { rules }
+        Self {
+            rules,
+            perspective: SourceLog::default(),
+        }
     }
 
-    #[doc = "Largest search window across all rules."]
+    /// Set the log perspective (node that produced the logs)
+    pub fn set_perspective(&mut self, perspective: SourceLog) {
+        self.perspective = perspective;
+    }
+
+    /// Current log perspective
+    pub fn perspective(&self) -> SourceLog {
+        self.perspective
+    }
+
+    /// Largest search window across all rules
     pub fn max_window_size(&self) -> usize {
         self.rules.iter().map(|rule| rule.window_size()).max().unwrap_or(0)
     }
@@ -159,7 +210,7 @@ pub struct NasToRrcRule {
     /// Number of bytes to match from the NAS message binary
     /// We match only the first 14 bytes because of potential ciphering differences
     pub byte_match_length: usize,
-    #[doc = "Maximum number of traces searched in each direction."]
+    /// Maximum number of traces searched in each direction
     pub search_window: usize,
     /// Explicit list of RRC messages that can carry NAS
     pub valid_rrc_messages: &'static [&'static str],
@@ -171,7 +222,7 @@ impl NasToRrcRule {
     /// Create a new NAS to RRC rule
     pub fn new() -> Self {
         Self {
-            search_window: 10,
+            search_window: ASSOCIATION_SEARCH_WINDOW,
             byte_match_length: 14, // Match first 14 bytes (does not need full match due to ciphering)
             valid_rrc_messages: &[
                 "dl information transfer",
@@ -179,33 +230,51 @@ impl NasToRrcRule {
                 "rrc setup complete",
                 "rrc reconfiguration",
             ], // All RRC messages that can carry NAS
-            valid_nas_messages: &["service request", "registration accept", "deregistration request"], // All NAS messages that can be carried by RRC
+            valid_nas_messages: &[
+                "service request",
+                "registration accept",
+                "deregistration request",
+                "ul nas transport",
+                "dl nas transport",
+                "configuration update command",
+            ], // All NAS messages that can be carried by RRC
         }
     }
 
-    /// Extract dedicated NAS message binary from RRC trace text
-    /// Looks for dedicatedNAS-Message field in ASN.1 structure and extracts the hex value
-    fn extract_rrc_dedicated_nas_binary(&self, trace: &Trace) -> Option<Vec<u8>> {
-        let text = trace.text.as_ref()?;
+    /// Extract all dedicated NAS message binaries from RRC trace text
+    /// Looks for dedicatedNAS-Message fields in ASN.1 structure and extracts their hex values.
+    /// Two formats exist:
+    /// - single value on the same line: "dedicatedNAS-Message '7E026ECD92EF637E0043'H"
+    /// - list, one value per line until the closing brace:
+    ///   "dedicatedNAS-MessageList {" / "'7E0284B06EFE597E0042...'H" / "}"
+    fn extract_rrc_dedicated_nas_binaries(&self, trace: &Trace) -> Vec<Vec<u8>> {
+        let Some(text) = trace.text.as_ref() else {
+            return Vec::new();
+        };
 
+        let mut binaries = Vec::new();
+        let mut in_list = false;
         for line in text.iter() {
             let trimmed = line.trim();
+            let is_field = trimmed.contains("dedicatedNAS-Message") || trimmed.contains("nas-MessageContainer");
+            if !is_field && !in_list {
+                continue;
+            }
 
-            // Look for dedicatedNAS-Message field in ASN.1 structure
-            // The hex value is typically on the same line: "dedicatedNAS-Message '7E026ECD92EF637E0043'H"
-            if trimmed.contains("dedicatedNAS-Message") || trimmed.contains("nas-MessageContainer") {
-                // Extract hex value from the same line
-                // Format: "'7E026ECD92EF637E0043'H" or similar
-                if let Some(hex_start) = trimmed.find('\'')
-                    && let Some(hex_end) = trimmed[hex_start + 1..].find('\'')
-                {
-                    let hex_str = &trimmed[hex_start + 1..hex_start + 1 + hex_end];
-                    // Convert hex string to bytes
-                    return Self::hex_string_to_bytes(hex_str);
-                }
+            // Hex value between quotes: "'7E026ECD92EF637E0043'H"
+            if let Some(hex_start) = trimmed.find('\'')
+                && let Some(hex_end) = trimmed[hex_start + 1..].find('\'')
+            {
+                binaries.extend(Self::hex_string_to_bytes(&trimmed[hex_start + 1..hex_start + 1 + hex_end]));
+            }
+
+            if is_field {
+                in_list = trimmed.ends_with('{');
+            } else if trimmed.starts_with('}') {
+                in_list = false;
             }
         }
-        None
+        binaries
     }
 
     /// Convert hex string to bytes
@@ -249,26 +318,22 @@ impl AssociationRule for NasToRrcRule {
         self.valid_rrc_messages
     }
 
+    fn applies_to(&self, source: &Trace) -> bool {
+        source.layer == self.source_layer() && 
+        message_allowed(source, self.valid_source_messages())
+    }
+
     fn matches(&self, trace: &Trace, candidate: &Trace) -> bool {
         // Determine which trace is NAS and which is RRC (bidirectional matching)
-        let (nas_trace, rrc_trace) = if trace.layer == Layer::NAS && candidate.layer == Layer::RRC {
+        let (nas_trace, rrc_trace) = if trace.layer == self.source_layer() && candidate.layer == self.target_layer() {
             (trace, candidate)
-        } else if trace.layer == Layer::RRC && candidate.layer == Layer::NAS {
+        } else if trace.layer == self.target_layer() && candidate.layer == self.source_layer() {
             (candidate, trace)
         } else {
             return false;
         };
 
-        // Check if RRC message type is a valid candidate for carrying NAS
-        let rrc_msg_name = rrc_trace
-            .additional_infos
-            .get_message_name()
-            .unwrap_or_default()
-            .to_lowercase();
-
-        let is_valid_candidate = self.valid_rrc_messages.iter().any(|&msg| rrc_msg_name == msg);
-
-        if !is_valid_candidate {
+        if !message_allowed(rrc_trace, self.valid_target_messages()) {
             return false;
         }
 
@@ -278,22 +343,16 @@ impl AssociationRule for NasToRrcRule {
             None => return false,
         };
 
-        // Extract dedicated NAS message binary from RRC trace
-        let rrc_nas_binary = match self.extract_rrc_dedicated_nas_binary(rrc_trace) {
-            Some(b) => b,
-            None => return false,
-        };
-
-        // Compare first N bytes
+        // Compare first N bytes with each dedicated NAS message carried by the RRC trace
         // We only match the first 14 bytes because the rest may differ due to ciphering
-        let match_len = self.byte_match_length.min(nas_binary.len()).min(rrc_nas_binary.len());
-        if match_len == 0 {
-            return false;
+        let found = self.extract_rrc_dedicated_nas_binaries(rrc_trace).iter().any(|rrc_nas_binary| {
+            let match_len = self.byte_match_length.min(nas_binary.len()).min(rrc_nas_binary.len());
+            match_len > 0 && nas_binary[..match_len] == rrc_nas_binary[..match_len]
+        });
+        if found {
+            log::debug!("NAS to RRC match found");
         }
-
-        // Binary comparison of first 14 bytes
-        log::debug!("match found");
-        nas_binary[..match_len] == rrc_nas_binary[..match_len]
+        found
     }
 }
 
@@ -303,7 +362,7 @@ pub struct NgapToNasRule {
     /// Number of bytes to match from the NAS message binary
     /// We match only the first 14 bytes because of potential ciphering differences
     pub byte_match_length: usize,
-    #[doc = "Maximum number of traces searched in each direction."]
+    /// Maximum number of traces searched in each direction
     pub search_window: usize,
     /// Explicit list of NGAP messages that can carry NAS (source filter)
     pub valid_ngap_messages: &'static [&'static str],
@@ -315,13 +374,12 @@ impl NgapToNasRule {
     /// Create a new NGAP to NAS rule
     pub fn new() -> Self {
         Self {
-            search_window: 10,
+            search_window: ASSOCIATION_SEARCH_WINDOW,
             byte_match_length: 14, // Match first 14 bytes (does not need full match due to ciphering)
             valid_ngap_messages: &[
                 "initial ue message",
                 "downlink nas transport",
                 "uplink nas transport",
-                "initial context setup request",
             ], // NGAP messages that can carry NAS
             valid_nas_messages: &[
                 "service request",
@@ -329,6 +387,7 @@ impl NgapToNasRule {
                 "deregistration request",
                 "ul nas transport",
                 "dl nas transport",
+                "configuration update command",
             ], // NAS messages that can be carried by NGAP
         }
     }
@@ -425,17 +484,18 @@ impl AssociationRule for NgapToNasRule {
         false // NGAP is parent, NAS is child
     }
 
-    fn preferred_direction(&self, source: &Trace) -> SearchDirection {
-        match source.additional_infos.get_direction() {
-            Some(Direction::UL) | Some(Direction::TO) => SearchDirection::BackwardFirst,
-            Some(_) => SearchDirection::ForwardFirst,
-            None => SearchDirection::default(),
-        }
+    fn applies_to(&self, source: &Trace) -> bool {
+        source.layer == self.source_layer() && 
+        message_allowed(source, self.valid_source_messages())
     }
 
+    
     fn matches(&self, trace: &Trace, candidate: &Trace) -> bool {
         // trace is NGAP (source), candidate is NAS (target)
-        if trace.layer != Layer::NGAP || candidate.layer != Layer::NAS {
+        if trace.layer != self.source_layer()
+            || candidate.layer != self.target_layer()
+            || !message_allowed(candidate, self.valid_target_messages())
+        {
             return false;
         }
         let (ngap_trace, nas_trace) = (trace, candidate);
@@ -460,7 +520,7 @@ impl AssociationRule for NgapToNasRule {
         }
 
         // Binary comparison of first 14 bytes
-        log::debug!("match found");
+        log::debug!("NGAP to NAS match found");
         nas_binary[..match_len] == ngap_nas_binary[..match_len]
     }
 }
@@ -468,9 +528,9 @@ impl AssociationRule for NgapToNasRule {
 /// Rule for associating a higher-layer trace (child) with the PHY trace that carries it (parent).
 /// Rules are always XXX→PHY, never PHY→XXX.
 ///
-/// Direction semantics (gNB log ordering):
-/// - UL/TO: the gNB decodes the lower layer first, so the carrier (PHY) is logged *before* the higher-layer trace → search backward.
-/// - DL/FROM: the gNB encapsulates the higher layer first, so the carrier is logged *after* → search forward.
+/// Direction semantics depend on the log perspective (node that produced the logs):
+/// - gNB: UL received → carrier logged before → search backward; DL sent → search forward.
+/// - UE: DL received → carrier logged before → search backward; UL sent → search forward.
 #[derive(Debug)]
 pub struct ToPhyRule {
     /// Source layer this rule applies to (MAC, RLC, PDCP, RRC or NAS).
@@ -484,7 +544,7 @@ impl ToPhyRule {
     pub fn new(source: Layer) -> Self {
         Self {
             source,
-            search_window: PHY_SEARCH_WINDOW,
+            search_window: ASSOCIATION_SEARCH_WINDOW_PHY,
         }
     }
 }
@@ -503,6 +563,9 @@ impl AssociationRule for ToPhyRule {
     }
 
     fn applies_to(&self, source: &Trace) -> bool {
+        if source.layer != self.source_layer() {
+            return false;
+        }
         if source.direction == Direction::NA {
             return false;
         }
@@ -515,12 +578,8 @@ impl AssociationRule for ToPhyRule {
         true
     }
 
-    fn preferred_direction(&self, source: &Trace) -> SearchDirection {
-        match source.direction {
-            Direction::UL | Direction::TO => SearchDirection::BackwardOnly,
-            Direction::DL | Direction::FROM => SearchDirection::ForwardOnly,
-            Direction::NA => SearchDirection::BackwardOnly, // unreachable: applies_to filters NA
-        }
+    fn preferred_direction(&self, source: &Trace, perspective: SourceLog) -> SearchDirection {
+        SearchDirection::for_relation(perspective, &source.direction, true).strict()
     }
 
     fn matches(&self, trace: &Trace, candidate: &Trace) -> bool {
@@ -553,11 +612,6 @@ impl AssociationRule for ToPhyRule {
             return phy.channel_type == PHYChannelType::PDSCH && phy.harq_si;
         }
 
-        // SI PDSCH never carries a regular UE message.
-        if phy.harq_si {
-            return false;
-        }
-
         match expected_direction {
             // UL: accept only a PUSCH with a passing CRC (failed decodes carry nothing).
             Direction::UL => {
@@ -567,5 +621,36 @@ impl AssociationRule for ToPhyRule {
             // DL: accept only a PDSCH (PDCCH/PUCCH/PRACH never carry higher-layer data).
             _ => phy.channel_type == PHYChannelType::PDSCH,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::interface::association::TraceRelation;
+    use crate::interface::parser::parser_nas::NASInfos;
+    use crate::interface::parser::parser_rrc::RRCInfos;
+
+    fn trace(layer: Layer, additional_infos: AdditionalInfos, text: &[&str], binary: Option<Vec<u8>>) -> Trace {
+        Trace {
+            timestamp: 0,
+            layer,
+            direction: Direction::DL,
+            ue_id: None,
+            additional_infos,
+            text: Some(text.iter().map(|l| (*l).to_string()).collect()),
+            binary,
+            relation: TraceRelation::default(),
+        }
+    }
+
+    fn rrc_reconfiguration(text: &[&str]) -> Trace {
+        let infos = RRCInfos {
+            direction: Direction::DL,
+            canal: "DCCH-NR".to_string(),
+            canal_msg: "RRC reconfiguration".to_string(),
+        };
+        trace(Layer::RRC, AdditionalInfos::RRCInfos(infos), text, None)
     }
 }

@@ -320,4 +320,98 @@
             }
           }
         }
+10:34:51.121 [RRC] DL 0001 00 DCCH-NR: RRC reconfiguration
+        0000:  00 0d 00 98 20 09 04 80  48 00 20 08 d0 11 20 36  .... ...H. ... 6
+        0010:  09 19 50 50 06 00 00 0f  1f 80 a1 2c 1b bf 96 5f  ..PP.......,..._
+        0020:  80 10 80 42 5d c0 02 fc  80 3c 44 20 00 40 58 ce  ...B]....<D .@X.
+        0030:  00 68 55 01 c0 00 3c 44  00 00 19 05 40 80 40 4c  .hU...<D....@.@L
+        0040:  40 80 40 48 40 80 c0 17  80 6f 8d 02 00 c7 c6 7c  @.@H@....o.....|
+        0050:  40 c7 c4 7c 80                                    @..|.
+        {
+          message c1: rrcReconfiguration: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions rrcReconfiguration: {
+              nonCriticalExtension {
+                masterCellGroup {
+                  cellGroupId 0,
+                  spCellConfig {
+                    spCellConfigDedicated {
+                      initialDownlinkBWP {
+                        pdsch-Config setup: {
+                          resourceAllocation resourceAllocationType1,
+                          rbg-Size config1,
+                          mcs-Table qam256,
+                          prb-BundlingType staticBundling: {
+                            bundleSize wideband
+                          }
+                        }
+                      },
+                      uplinkConfig {
+                        initialUplinkBWP {
+                          pusch-Config setup: {
+                            txConfig codebook,
+                            resourceAllocation resourceAllocationType1,
+                            mcs-Table qam256,
+                            mcs-TableTransformPrecoder qam256,
+                            codebookSubset nonCoherent,
+                            maxRank 1
+                          }
+                        }
+                      },
+                      pdsch-ServingCellConfig setup: {
+                        nrofHARQ-ProcessesForPDSCH n16,
+                        maxMIMO-Layers 1
+                      },
+                      tag-Id 0
+                    }
+                  }
+                },
+                dedicatedNAS-MessageList {
+                  '7E0284B06EFE597E0042010977000BF200F110800101633801A154070000F1100000641502010131020101210203005E01BE3408031F19F1031F11F2'H
+                }
+              }
+            }
+          }
+        }
 
+10:34:51.125 [NAS] DL 0001 5GMM: Registration accept
+        0000:  7e 02 84 b0 6e fe 59 7e  00 42 01 09 77 00 0b f2  ~...n.Y~.B..w...
+        0010:  00 f1 10 80 01 01 63 38  01 a1 54 07 00 00 f1 10  ......c8..T.....
+        0020:  00 00 64 15 02 01 01 31  02 01 01 21 02 03 00 5e  ..d....1...!...^
+        0030:  01 be 34 08 03 1f 19 f1  03 1f 11 f2              ..4.........
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x84b06efe
+        Sequence number = 0x59
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x42 (Registration accept)
+        5GS registration result = 0x09 (Disaster roaming registration result=0, Emergency registered=0, NSSAA to be performed=0, SMS allowed=1, 3GPP access)
+        5G-GUTI:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x633801a1
+        TAI list:
+          Length = 7
+          Data = 00 00 f1 10 00 00 64
+        Allowed NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        Configured NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        5GS network feature support:
+          0x03 (MPSI=0, IWK N26=0, EMF=not supported, EMC=not supported, IMS-VoPS-N3GPP=1, IMS-VoPS-3GPP=1)
+          0x00 (5G-UP CIoT=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=both CE mode A and CE mode B are not restricted, MCSI=0, EMCN3=0)
+        T3512 value:
+          Value = 30
+          Unit = 5 (1 minute)
+        Emergency number list:
+          Length = 8
+          Data = 03 1f 19 f1 03 1f 11 f2

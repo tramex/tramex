@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::interface::types::SourceLog;
+
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 /// Technology enum
 pub enum Technology {
@@ -62,6 +64,9 @@ pub struct FileMetadata {
 
     /// SSB configuration lines from header comments (multiple SSBs possible)
     pub ssb_info: Vec<String>,
+
+    /// Node that produced the logs (perspective for association search)
+    pub source: Option<SourceLog>,
 }
 
 impl FileMetadata {
@@ -129,7 +134,7 @@ impl FileMetadata {
 
                 // Parse dl_mu for N_slots_per_subframe = 2^dl_mu
                 metadata.dl_mu = Self::extract_value(trimmed, "dl_mu=").and_then(|value| value.parse().ok());
-                
+
                 // Parse IO mode
                 if let Some(dl_layers) = Self::extract_value(trimmed, "n_layer_dl=")
                     && let Some(ul_layers) = Self::extract_value(trimmed, "n_layer_ul=")
@@ -144,9 +149,19 @@ impl FileMetadata {
                 metadata.ssb_info.push(trimmed.to_string());
             }
 
+            // Node that produced the logs (perspective for association search)
+            if trimmed.starts_with("# lteue version") {
+                metadata.source = Some(SourceLog::UE);
+            } else if trimmed.starts_with("# lteenb version") {
+                metadata.source = Some(SourceLog::ENB);
+            } else if trimmed.starts_with("# ltemme version") || trimmed.starts_with("# mme version") {
+                metadata.source = Some(SourceLog::MME);
+            }
+
             // Parse version
             if trimmed.starts_with("# lteenb version")
                 || trimmed.starts_with("# lteue version")
+                || trimmed.starts_with("# ltemme version")
                 || trimmed.starts_with("# mme version")
             {
                 metadata.version = Some(trimmed.trim_start_matches('#').trim().to_string());
@@ -188,6 +203,16 @@ impl FileMetadata {
                 Some(model) => format!("{} version {}", model, version),
                 None => version.to_string(),
             });
+        }
+
+        // Source: "src", else "model" — GNB counts as ENB
+        if let Some(src) = json.get("src").or_else(|| json.get("model")).and_then(|v| v.as_str()) {
+            match src.to_ascii_uppercase().as_str() {
+                "UE" => self.source = Some(SourceLog::UE),
+                "ENB" | "GNB" => self.source = Some(SourceLog::ENB),
+                "MME" => self.source = Some(SourceLog::MME),
+                _ => (),
+            }
         }
 
         // First cell by key order; without cells only top-level fields apply
@@ -357,6 +382,7 @@ impl FileMetadata {
             "mode" => self.mode.clone(),
             "arfcn" => self.arfcn.map(|v| v.to_string()),
             "io_mode" => self.io_mode.clone(),
+            "source" => self.source.map(|s| format!("{s:?}")),
             "dl_mu" => self.dl_mu.map(|v| v.to_string()),
             "ssb_info" => {
                 if self.ssb_info.is_empty() {
@@ -403,7 +429,19 @@ mod tests {
         assert_eq!(metadata.io_mode, None);
         assert_eq!(metadata.dl_mu, Some(1));
         assert_eq!(metadata.version.as_deref(), Some("UE version 2025-12-12"));
+        assert_eq!(metadata.source, Some(SourceLog::UE));
         assert!(metadata.cell_info.is_some());
+    }
+
+    #[test]
+    fn ltemme_version_sets_mme_source() {
+        let metadata = FileMetadata::parse_from_lines(&lines(&[
+            "# ltemme version 2026-06-12, gcc 9.2.1",
+            "10:32:20.160 [NGAP] -  Connecting to 127.0.1.100:38412",
+        ]));
+
+        assert_eq!(metadata.source, Some(SourceLog::MME));
+        assert_eq!(metadata.version.as_deref(), Some("ltemme version 2026-06-12, gcc 9.2.1"));
     }
 
     #[test]
@@ -424,6 +462,7 @@ mod tests {
         assert_eq!(metadata.dl_mu, Some(1));
         assert_eq!(metadata.ssb_info, vec![SYNTH_SSB.to_string()]);
         assert_eq!(metadata.cell_info.as_deref(), Some(CELL_LINE));
+        assert_eq!(metadata.source, Some(SourceLog::ENB));
     }
 
     #[test]
@@ -483,5 +522,6 @@ mod tests {
         assert_eq!(metadata.pci, Some(500));
         assert_eq!(metadata.arfcn, Some(630328));
         assert_eq!(metadata.n_rb, Some(51));
+        assert_eq!(metadata.source, Some(SourceLog::ENB));
     }
 }

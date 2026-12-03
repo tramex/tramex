@@ -87,13 +87,14 @@ pub enum LogLevel {
     DEBUG = 4,
 }
 
-#[derive(serde::Deserialize, Debug, PartialEq)]
+#[derive(serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// SourceLog enum
 pub enum SourceLog {
     /// User Equipment
     UE,
 
-    /// ENB source
+    /// ENB source (also covers gNB)
+    #[default]
     ENB,
 
     /// MME source

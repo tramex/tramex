@@ -69,7 +69,8 @@ impl Data {
         // Try each applicable rule
         let applicable_rules = rules.rules_for_layer(&layer);
         for rule in applicable_rules {
-            let status = TraceMatcher::find_relative(index, &self.events, rule, &layer, &rule.target_layer());
+            let status =
+                TraceMatcher::find_relative(index, &self.events, rule, rules.perspective());
 
             // Update the trace's relation
             // If we found a parent, set the relations

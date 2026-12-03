@@ -23,10 +23,10 @@ const DEFAULT_WS_HISTORY_HOURS: i64 = 12;
 #[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Parameters {
-    #[doc = "Search window in traces for NAS/RRC and NGAP/NAS relations."]
+    /// Search window in traces for NAS/RRC and NGAP/NAS relations
     pub relation_search_window: usize,
 
-    #[doc = "Search window in traces for higher-layer to PHY relations."]
+    /// Search window in traces for higher-layer to PHY relations
     pub phy_relation_search_window: usize,
     /// Maximum number of arrows kept in the HARQ panel buffer
     pub harq_max_arrows: usize,
@@ -50,7 +50,7 @@ pub struct Parameters {
 impl Default for Parameters {
     fn default() -> Self {
         Self {
-            relation_search_window: 10,
+            relation_search_window: tramex_tools::interface::association::ASSOCIATION_SEARCH_WINDOW,
             phy_relation_search_window: tramex_tools::interface::association::AssociationRules::new().max_window_size(),
             harq_max_arrows: crate::panels::harq_panel::DEFAULT_MAX_ARROWS,
             chronograph_max_arrows: crate::panels::chronograph::DEFAULT_MAX_ARROWS,
@@ -86,6 +86,7 @@ impl Parameters {
         ui.add_space(4.0);
 
         ui.label(egui::RichText::new("Relations").strong());
+        ui.label(egui::RichText::new("Traces searched per direction; applies to newly computed relations").small());
         ui.horizontal(|ui| {
             ui.label("NAS/RRC and NGAP/NAS window:");
             ui.add(egui::DragValue::new(&mut self.relation_search_window).range(1..=10_000));
@@ -94,7 +95,6 @@ impl Parameters {
             ui.label("PHY relation window:");
             ui.add(egui::DragValue::new(&mut self.phy_relation_search_window).range(1..=10_000));
         });
-        ui.label(egui::RichText::new("Traces searched per direction; applies to newly computed relations").small());
         ui.add_space(4.0);
 
         ui.label(egui::RichText::new("File").strong());

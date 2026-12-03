@@ -61,6 +61,9 @@ pub enum Layer {
 
     /// Special layer of amarisoft
     TRX,
+
+    /// IP layer
+    IP,
 }
 
 impl FromStr for Layer {
@@ -86,6 +89,7 @@ impl FromStr for Layer {
             "PROD" => Ok(Layer::PROD),
             "COM" => Ok(Layer::COM),
             "TRX" => Ok(Layer::TRX),
+            "IP" => Ok(Layer::IP),
             _ => Err(()),
         }
     }
@@ -208,6 +212,10 @@ pub struct Layers {
     #[serde(rename(serialize = "SDAP"), skip_serializing_if = "LayerLogLevel::is_warn")]
     /// SDAP layer (not supported by all servers, skipped if warn)
     pub sdap: LayerLogLevel,
+
+    #[serde(rename(serialize = "IP"), skip_serializing_if = "LayerLogLevel::is_warn")]
+    /// IP layer (not supported by all servers, skipped if warn)
+    pub ip: LayerLogLevel,
 }
 
 impl Layers {
@@ -246,6 +254,7 @@ impl Layers {
             Layer::PROD => matches!(self.prod, LayerLogLevel::Debug),
             Layer::COM => matches!(self.com, LayerLogLevel::Debug),
             Layer::TRX => matches!(self.trx, LayerLogLevel::Debug),
+            Layer::IP => matches!(self.ip, LayerLogLevel::Debug),
         }
     }
 
@@ -271,6 +280,7 @@ impl Layers {
             prod: LayerLogLevel::Warn,
             com: LayerLogLevel::Warn,
             sdap: LayerLogLevel::Warn, // Keep Warn - SDAP causes issues with some servers
+            ip: LayerLogLevel::Warn,
         }
     }
 }
