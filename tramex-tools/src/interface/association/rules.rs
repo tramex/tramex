@@ -7,7 +7,7 @@ use crate::interface::types::{Direction, SourceLog};
 
 /// Search window for the protocol rules (max number of traces searched in each
 /// direction for NAS→RRC / NGAP→NAS associations).
-pub const ASSOCIATION_SEARCH_WINDOW: usize = 10;
+pub const ASSOCIATION_SEARCH_WINDOW: usize = 24;
 
 /// Search window for the ToPhyRule (max number of traces between a higher-layer
 /// trace and the PHY trace that carries it). Must be >= the largest rule window_size.
@@ -230,14 +230,7 @@ impl NasToRrcRule {
                 "rrc setup complete",
                 "rrc reconfiguration",
             ], // All RRC messages that can carry NAS
-            valid_nas_messages: &[
-                "service request",
-                "registration accept",
-                "deregistration request",
-                "ul nas transport",
-                "dl nas transport",
-                "configuration update command",
-            ], // All NAS messages that can be carried by RRC
+            valid_nas_messages: &[],
         }
     }
 
@@ -319,6 +312,7 @@ impl AssociationRule for NasToRrcRule {
     }
 
     fn applies_to(&self, source: &Trace) -> bool {
+        source.direction != Direction::NA &&
         source.layer == self.source_layer() && 
         message_allowed(source, self.valid_source_messages())
     }
@@ -343,11 +337,12 @@ impl AssociationRule for NasToRrcRule {
             None => return false,
         };
 
-        // Compare first N bytes with each dedicated NAS message carried by the RRC trace
+        // Look for the first N bytes anywhere in each dedicated NAS message carried by the RRC trace:
+        // a plain NAS can be nested in the NAS message container of an integrity-protected one.
         // We only match the first 14 bytes because the rest may differ due to ciphering
         let found = self.extract_rrc_dedicated_nas_binaries(rrc_trace).iter().any(|rrc_nas_binary| {
             let match_len = self.byte_match_length.min(nas_binary.len()).min(rrc_nas_binary.len());
-            match_len > 0 && nas_binary[..match_len] == rrc_nas_binary[..match_len]
+            match_len > 0 && rrc_nas_binary.windows(match_len).any(|w| w == &nas_binary[..match_len])
         });
         if found {
             log::debug!("NAS to RRC match found");
@@ -485,6 +480,7 @@ impl AssociationRule for NgapToNasRule {
     }
 
     fn applies_to(&self, source: &Trace) -> bool {
+        source.direction != Direction::NA &&
         source.layer == self.source_layer() && 
         message_allowed(source, self.valid_source_messages())
     }
@@ -624,33 +620,3 @@ impl AssociationRule for ToPhyRule {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::missing_panics_doc)]
-    use super::*;
-    use crate::interface::association::TraceRelation;
-    use crate::interface::parser::parser_nas::NASInfos;
-    use crate::interface::parser::parser_rrc::RRCInfos;
-
-    fn trace(layer: Layer, additional_infos: AdditionalInfos, text: &[&str], binary: Option<Vec<u8>>) -> Trace {
-        Trace {
-            timestamp: 0,
-            layer,
-            direction: Direction::DL,
-            ue_id: None,
-            additional_infos,
-            text: Some(text.iter().map(|l| (*l).to_string()).collect()),
-            binary,
-            relation: TraceRelation::default(),
-        }
-    }
-
-    fn rrc_reconfiguration(text: &[&str]) -> Trace {
-        let infos = RRCInfos {
-            direction: Direction::DL,
-            canal: "DCCH-NR".to_string(),
-            canal_msg: "RRC reconfiguration".to_string(),
-        };
-        trace(Layer::RRC, AdditionalInfos::RRCInfos(infos), text, None)
-    }
-}
