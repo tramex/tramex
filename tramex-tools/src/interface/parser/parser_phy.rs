@@ -54,10 +54,10 @@ pub enum PHYChannelData {
         retx: Option<u8>,
         /// Redundancy version index
         rv_idx: Option<u8>,
-        /// CRC result (true = OK, false = KO)
+        /// CRC result of the PUSCH data (true = OK, false = KO/FAIL/...)
         crc: Option<bool>,
-        /// ACK/NACK (true = ACK, false = NACK)
-        ack: Option<bool>,
+        /// Raw HARQ-ACK bit string multiplexed on PUSCH (e.g. "1", "11", "101")
+        ack: Option<String>,
         /// Uplink power / timing / CSI measurements
         measurements: UlMeasurements,
     },
@@ -65,8 +65,8 @@ pub enum PHYChannelData {
     Pucch {
         /// PUCCH format (1, 2, etc.)
         format: Option<u8>,
-        /// ACK/NACK (true = ACK, i.e. value != 0)
-        ack: Option<bool>,
+        /// Raw HARQ-ACK bit string (e.g. "1", "11", "101")
+        ack: Option<String>,
         /// Uplink power / timing / CSI measurements
         measurements: UlMeasurements,
     },
@@ -465,8 +465,8 @@ fn parse_pdsch_data(line: &str) -> PHYChannelData {
 fn parse_pusch_data(line: &str) -> PHYChannelData {
     let retx = extract_field_u8(line, "retx=");
     let rv_idx = extract_field_u8(line, "rv_idx=");
-    let crc = extract_field_str(line, "crc=").map(|s| s != "KO");
-    let ack = extract_field_str(line, "ack=").map(|s| s != "0");
+    let crc = extract_field_str(line, "crc=").map(|s| s == "OK");
+    let ack = parse_ack_bits(line);
     PHYChannelData::Pusch {
         retx,
         rv_idx,
@@ -474,6 +474,15 @@ fn parse_pusch_data(line: &str) -> PHYChannelData {
         ack,
         measurements: parse_ul_measurements(line),
     }
+}
+
+/// Parse the `ack=` HARQ-ACK field as its raw digit string, one digit per bit
+/// (e.g. "111", "00"); each bit's value is kept as reported by the gNB.
+///
+/// Future feature: link each bit to the PDSCH it acknowledges, using the k1
+/// (PDSCH-to-HARQ feedback timing) and the HARQ-ACK codebook configuration.
+fn parse_ack_bits(line: &str) -> Option<String> {
+    extract_field_str(line, "ack=").filter(|s| s.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Parse `epre=`, `ta=` and `csi=` fields shared by PUSCH / PUCCH traces
@@ -487,12 +496,10 @@ fn parse_ul_measurements(line: &str) -> UlMeasurements {
 
 /// Parse PUCCH channel-specific data from the first line
 ///
-/// `ack` is only present on format=1. Sometimes `sr` appears instead of `ack`.
-/// ack != 0 means ACK (true), ack == 0 means NACK (false).
+/// `ack` may be absent (e.g. `sr` only, or CSI-only formats).
 fn parse_pucch_data(line: &str) -> PHYChannelData {
     let format = extract_field_u8(line, "format=");
-    // ack field: may be multi-digit (e.g. "11", "111") — treat any non-"0" as true
-    let ack = extract_field_str(line, "ack=").map(|s| s != "0");
+    let ack = parse_ack_bits(line);
     PHYChannelData::Pucch {
         format,
         ack,
@@ -631,7 +638,7 @@ mod tests {
                 assert_eq!(*retx, Some(0));
                 assert_eq!(*rv_idx, Some(0));
                 assert_eq!(*crc, Some(true));
-                assert_eq!(*ack, Some(true));
+                assert_eq!(ack.as_deref(), Some("1"));
                 assert_eq!(measurements.epre, Some(-35.6));
                 assert_eq!(measurements.ta, Some(0.1));
                 assert_eq!(measurements.csi, None);
@@ -659,6 +666,40 @@ mod tests {
         let line = "10:32:34.569 [PHY] UL 0001 01 4601  416.19 PUSCH: harq=0 prb=2 symb=0:14 CW0: tb_len=145 mod=8 rv_idx=0 cr=0.94 retx=0 crc=KO snr=37.1 epre=-86.9 ta=-0.5";
         let info = parse_phy_line(line, Direction::UL).unwrap();
         assert!(matches!(info.channel_data, PHYChannelData::Pusch { crc: Some(false), .. }));
+    }
+
+    #[test]
+    fn test_parse_pusch_crc_fail_keeps_ack_bits() {
+        let line = "10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 cr=0.92 retx=0 crc=FAIL snr=26.2 epre=-90.2 ta=-0.1 ack=111";
+        let info = parse_phy_line(line, Direction::UL).unwrap();
+        match &info.channel_data {
+            PHYChannelData::Pusch { crc, ack, .. } => {
+                assert_eq!(*crc, Some(false));
+                assert_eq!(ack.as_deref(), Some("111"));
+            }
+            _ => panic!("Expected Pusch channel data"),
+        }
+    }
+
+    #[test]
+    fn test_parse_pusch_unknown_crc() {
+        let line = "10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 crc=MAYBE";
+        let info = parse_phy_line(line, Direction::UL).unwrap();
+        assert!(matches!(info.channel_data, PHYChannelData::Pusch { crc: Some(false), .. }));
+    }
+
+    #[test]
+    fn test_parse_pucch_multi_bit_ack_kept_raw() {
+        for bits in ["00", "11", "111", "101", "22"] {
+            let line = format!(
+                "10:34:51.305 [PHY] UL 019f 01 479f  203.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack={bits} snr=29.2 epre=-90.3"
+            );
+            let info = parse_phy_line(&line, Direction::UL).unwrap();
+            match &info.channel_data {
+                PHYChannelData::Pucch { ack, .. } => assert_eq!(ack.as_deref(), Some(bits)),
+                _ => panic!("Expected Pucch channel data"),
+            }
+        }
     }
 
     #[test]
@@ -751,7 +792,7 @@ mod tests {
                 measurements,
             } => {
                 assert_eq!(*format, Some(1));
-                assert_eq!(*ack, Some(true));
+                assert_eq!(ack.as_deref(), Some("1"));
                 assert_eq!(measurements.epre, Some(-88.5));
                 assert_eq!(measurements.ta, None);
             }

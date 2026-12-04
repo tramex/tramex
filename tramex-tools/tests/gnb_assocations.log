@@ -367,7 +367,8 @@
                   }
                 },
                 dedicatedNAS-MessageList {
-                  '7E0284B06EFE597E0042010977000BF200F110800101633801A154070000F1100000641502010131020101210203005E01BE3408031F19F1031F11F2'H
+                  '7E0284B06EFE597E0042010977000BF200F110800101633801A154070000F1100000641502010131020101210203005E01BE3408031F19F1031F11F2'H,
+                  '7E0284B06EFE5A7E0054431081C176589E9EBFCD74'H
                 }
               }
             }
@@ -415,3 +416,58 @@
         Emergency number list:
           Length = 8
           Data = 03 1f 19 f1 03 1f 11 f2
+
+10:34:51.126 [NAS] DL 0001 5GMM: Configuration update command
+        0000:  7e 02 84 b0 6e fe 5a 7e  00 54 43 10 81 c1 76 58  ~...n.Z~.TC...vX
+        0010:  9e 9e bf cd 74                                    ....t
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x84b06efe
+        Sequence number = 0x5a
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x54 (Configuration update command)
+        Short name for network:
+          Length = 9
+          Data = 81 c1 76 58 9e 9e bf cd 74
+
+10:34:51.048 [RRC] UL 0001 00 DCCH-NR: RRC setup complete
+        0000:  10 00 12 9f 80 44 6a 5a  5c 20 df 80 10 42 40 02  .....DjZ\ ...B@.
+        0010:  fc 80 3c 44 20 00 40 52  7b 16 b9 0b 80 b8 38 1c  ..<D .@R{.....8.
+        0020:  40 0a df 80 10 42 40 02  fc 80 3c 44 20 00 40 52  @....B@...<D .@R
+        0030:  7b 16 b9 04 00 c1 00 04  0b 80 b8 38 0b c0 80 40  {..........8...@
+        0040:  54 80 3c 44 00 00 19 06  00 40 54 c0 40 40        T.<D.....@T.@@
+        {
+          message c1: rrcSetupComplete: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions rrcSetupComplete: {
+              selectedPLMN-Identity 1,
+              dedicatedNAS-Message '7E0111A96970837E004109000BF200F11080010149EC5AE42E02E0E071002B7E004109000BF200F11080010149EC5AE410030400102E02E0E02F0201015200F110000064180101530101'H
+            }
+          }
+        }
+
+10:34:51.048 [NAS] UL 0001 5GMM: Registration request
+        0000:  7e 01 11 a9 69 70 83 7e  00 41 09 00 0b f2 00 f1  ~...ip.~.A......
+        0010:  10 80 01 01 49 ec 5a e4  2e 02 e0 e0 71 00 2b 7e  ....I.Z.....q.+~
+        0020:  00 41 09 00 0b f2 00 f1  10 80 01 01 49 ec 5a e4  .A..........I.Z.
+        0030:  10 03 04 00 10 2e 02 e0  e0 2f 02 01 01 52 00 f1  ........./...R..
+        0040:  10 00 00 64 18 01 01 53  01 01                    ...d...S..
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x1 (Integrity protected)
+        Auth code = 0x11a96970
+        Sequence number = 0x83
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x41 (Registration request)
+        NAS message container:
+          Protocol discriminator = 0x7e (5GS Mobility Management)
+          Security header = 0x0 (Plain 5GS NAS message, not security protected)
+          Message type = 0x41 (Registration request)
+10:34:51.048 [NAS] UL 0001 5GMM: Registration request
+        0000:  7e 00 41 09 00 0b f2 00  f1 10 80 01 01 49 ec 5a  ~.A..........I.Z
+        0010:  e4 10 03 04 00 10 2e 02  e0 e0 2f 02 01 01 52 00  ........../...R.
+        0020:  f1 10 00 00 64 18 01 01  53 01 01                 ....d...S..
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x41 (Registration request)

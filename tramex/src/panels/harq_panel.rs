@@ -129,9 +129,9 @@ impl HarqArrow {
                 retx, rv_idx, crc, ack, ..
             } => {
                 let crc_str = crc.map_or("-", |v| if v { "OK" } else { "KO" });
-                let ack_str = ack.map_or("-".to_string(), |v| if v { "ACK".to_string() } else { "NACK".to_string() });
+                let ack_str = ack.as_deref().unwrap_or("-");
                 let label = format!(
-                    "{}:{} PUSCH retx={} rv_idx={} crc={}, {}",
+                    "{}:{} PUSCH retx={} rv_idx={} crc={} ack={}",
                     phy.frame,
                     phy.slot,
                     fmt_opt(*retx),
@@ -142,12 +142,9 @@ impl HarqArrow {
                 (phy.harq, label)
             }
             PHYChannelData::Pucch { format, ack, .. } => {
-                // Skip format != 1 (CSI only, no HARQ feedback)
-                if *format != Some(1) {
-                    return None;
-                }
-                let ack_str = ack.map_or("-".to_string(), |v| if v { "ACK".to_string() } else { "NACK".to_string() });
-                let label = format!("{}:{} PUCCH {}", phy.frame, phy.slot, ack_str,);
+                // Skip PUCCH without HARQ feedback (SR-only, CSI-only)
+                let ack = ack.as_deref()?;
+                let label = format!("{}:{} PUCCH format={} ack={}", phy.frame, phy.slot, fmt_opt(*format), ack);
                 (None, label) // No HARQ process on PUCCH
             }
             PHYChannelData::None => return None,
