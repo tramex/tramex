@@ -250,10 +250,7 @@ fn test_ue_phy_associations() {
     assert!(parse_errors.is_empty(), "Parse errors: {:?}", parse_errors);
 
     // The log is a UE export: search directions must follow the UE perspective
-    assert_eq!(
-        data.metadata.source,
-        Some(tramex_tools::interface::types::SourceLog::UE)
-    );
+    assert_eq!(data.metadata.source, Some(tramex_tools::interface::types::SourceLog::UE));
     let mut rules = AssociationRules::new();
     rules.set_perspective(data.metadata.source.unwrap_or_default());
     data.compute_all_associations(&rules);
