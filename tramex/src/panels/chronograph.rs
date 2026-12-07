@@ -10,7 +10,11 @@ use std::collections::BTreeSet;
 use tramex_tools::{
     data::{Data, Trace},
     errors::TramexError,
-    interface::{association::ASSOCIATION_LOOKBACK_WINDOW, layer::Layer, types::Direction},
+    interface::{
+        association::ASSOCIATION_LOOKBACK_WINDOW,
+        layer::Layer,
+        types::{Direction, SourceLog},
+    },
 };
 
 /// Hardware element in the chronograph
@@ -47,6 +51,14 @@ impl MessageArrow {
     fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
         let direction = trace.additional_infos.get_direction()?;
         let message = trace.additional_infos.get_message_name()?;
+        if trace.layer == Layer::RRC
+            && trace
+                .enriched
+                .as_ref()
+                .is_some_and(|info| info.prefix.source == SourceLog::MME)
+        {
+            return None; // A core-side RRC observation has no reliable UE/BST air-interface endpoints.
+        }
 
         let (from, to) = match trace.layer {
             Layer::RRC => {
@@ -66,16 +78,21 @@ impl MessageArrow {
                 }
             }
             Layer::NGAP => {
-                // NGAP: BST <-> CN
-                // Check direction NGAP: TO = BST -> CN, FROM = CN -> BST
-                match direction {
-                    Direction::TO => (Hardware::BST, Hardware::CN),
-                    Direction::FROM => (Hardware::CN, Hardware::BST),
+                let source = trace.enriched.as_ref().map_or(SourceLog::ENB, |info| info.prefix.source);
+                match (source, direction) {
+                    (SourceLog::ENB, Direction::TO) | (SourceLog::MME, Direction::FROM) => (Hardware::BST, Hardware::CN),
+                    (SourceLog::ENB, Direction::FROM) | (SourceLog::MME, Direction::TO) => (Hardware::CN, Hardware::BST),
                     _ => return None,
                 }
             }
             Layer::GTPU => {
-                // GTPU: BST <-> CN (uses TO/FROM like NGAP)
+                if trace
+                    .enriched
+                    .as_ref()
+                    .is_some_and(|info| info.prefix.source != SourceLog::ENB)
+                {
+                    return None;
+                }
                 match direction {
                     Direction::TO => (Hardware::BST, Hardware::CN),
                     Direction::FROM => (Hardware::CN, Hardware::BST),
@@ -85,6 +102,13 @@ impl MessageArrow {
             _ => return None, // Other layers are ignored
         };
 
+        let mut message = message;
+        if let Some(info) = trace.enriched.as_ref() {
+            message = format!(
+                "[{}] {message}",
+                tramex_tools::interface::interface_file::enriched::source_label(info.prefix.source)
+            );
+        }
         Some(MessageArrow {
             trace_index: index,
             from,
@@ -463,16 +487,18 @@ impl EventSubscriber for Chronograph {
         // Late associations: a DL trace at the end of a batch only gets its PHY
         // parent once the next batch is processed. Refresh recent arrows that are
         // still missing their carrier's frame:slot.
-        for arrow in self
-            .arrows
-            .iter_mut()
-            .rev()
-            .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
-        {
-            if arrow.frame_slot.is_none()
-                && let Some(t) = context.all_events.get(arrow.trace_index)
+        if event.enriched.is_none() {
+            for arrow in self
+                .arrows
+                .iter_mut()
+                .rev()
+                .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
             {
-                arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+                if arrow.frame_slot.is_none()
+                    && let Some(t) = context.all_events.get(arrow.trace_index)
+                {
+                    arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+                }
             }
         }
 
@@ -586,5 +612,90 @@ impl super::PanelView for Chronograph {
         // Note: Data is not available here, so we show arrows without it
         // This is fine since EventSubscriber updates the arrows
         self.draw_chronograph(ui);
+    }
+}
+
+#[cfg(test)]
+mod enriched_tests {
+    use super::*;
+    use crate::panels::enriched_test_utils::{enrich, phy, trace};
+    use tramex_tools::data::AdditionalInfos;
+    use tramex_tools::interface::parser::parser_gtpu::GTPUInfos;
+    use tramex_tools::interface::parser::parser_ngap::NGAPInfos;
+    use tramex_tools::interface::parser::parser_phy::{PHYChannelData, PHYChannelType};
+    use tramex_tools::interface::types::SourceLog;
+
+    fn ngap(direction: Direction, source: SourceLog) -> Trace {
+        let t = trace(
+            Layer::NGAP,
+            AdditionalInfos::NGAPInfos(NGAPInfos {
+                direction,
+                message_type: "Initial UE message".to_owned(),
+                connection_info: None,
+            }),
+        );
+        enrich(t, source, None)
+    }
+
+    #[test]
+    fn enriched_ngap_uses_observer_direction_and_gtpu_is_user_plane() {
+        let events = Vec::new();
+        let arrow = MessageArrow::from_trace(&ngap(Direction::FROM, SourceLog::MME), 7, &events).unwrap();
+        assert_eq!((arrow.from, arrow.to), (Hardware::BST, Hardware::CN));
+        assert_eq!(arrow.trace_index, 7);
+        let arrow = MessageArrow::from_trace(&ngap(Direction::TO, SourceLog::MME), 8, &events).unwrap();
+        assert_eq!((arrow.from, arrow.to), (Hardware::CN, Hardware::BST));
+
+        let unknown = enrich(
+            trace(Layer::Other("IMS".to_owned()), AdditionalInfos::None),
+            SourceLog::MME,
+            None,
+        );
+        assert!(MessageArrow::from_trace(&unknown, 0, &events).is_none());
+
+        let gtpu = |source| {
+            enrich(
+                trace(
+                    Layer::GTPU,
+                    AdditionalInfos::GTPUInfos(GTPUInfos {
+                        direction: Direction::TO,
+                        message_type: "G-PDU".to_owned(),
+                        ..GTPUInfos::default()
+                    }),
+                ),
+                source,
+                None,
+            )
+        };
+        assert!(MessageArrow::from_trace(&gtpu(SourceLog::MME), 0, &events).is_none());
+        let arrow = MessageArrow::from_trace(&gtpu(SourceLog::ENB), 3, &events).unwrap();
+        assert_eq!(arrow.message, "[GNB] G-PDU");
+    }
+
+    #[test]
+    fn carrier_label_comes_from_saved_relation() {
+        let phy = phy(
+            PHYChannelType::PDSCH,
+            Direction::DL,
+            20,
+            3,
+            PHYChannelData::Pdsch {
+                retx: None,
+                rv_idx: None,
+            },
+        );
+        let mut rrc = trace(
+            Layer::RRC,
+            AdditionalInfos::RRCInfos(tramex_tools::interface::parser::parser_rrc::RRCInfos {
+                direction: Direction::DL,
+                canal: "DCCH".to_owned(),
+                canal_msg: "RRC setup".to_owned(),
+            }),
+        );
+        rrc.relation.add_parent(0);
+        let events = vec![phy, rrc];
+        let arrow = MessageArrow::from_trace(&events[1], 1, &events).unwrap();
+        assert_eq!(arrow.frame_slot.as_deref(), Some("20:3"));
+        assert_eq!(arrow.trace_index, 1);
     }
 }

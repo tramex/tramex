@@ -262,11 +262,15 @@ impl EventSubscriber for GtpuTunnel {
     fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
 
     fn on_event_added(&mut self, event: &Trace, index: usize, _context: &EventContext) {
-        self.update(event, index);
+        if event.is_backbone() {
+            self.update(event, index);
+        }
     }
 
     fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
-        self.current = self.update(event, index);
+        if event.is_backbone() {
+            self.current = self.update(event, index);
+        }
     }
 
     fn on_events_cleared(&mut self) {

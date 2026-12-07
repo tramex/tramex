@@ -94,6 +94,7 @@ impl FileParser for NASParser {
             text: Some(text),
             binary,
             relation: TraceRelation::default(),
+            enriched: None,
         };
         Ok(trace)
     }

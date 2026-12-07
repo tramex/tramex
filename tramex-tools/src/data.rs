@@ -2,6 +2,7 @@
 use crate::asn1_parser::parse_asn1_to_json;
 use crate::interface::association::{AssociationRules, AssociationStatus, TraceMatcher, TraceRelation};
 use crate::interface::{
+    interface_file::enriched::EnrichedTrace,
     layer::Layer,
     parse_config::FileMetadata,
     parser::{
@@ -53,9 +54,8 @@ impl Data {
     /// # Returns
     /// * The parent index if found, None otherwise
     pub fn compute_parent(&mut self, index: usize, rules: &AssociationRules) -> Option<usize> {
-        // Check if already computed
         if let Some(trace) = self.events.get(index)
-            && trace.relation.parent.is_computed()
+            && (trace.enriched.is_some() || trace.relation.parent.is_computed())
         {
             return trace.relation.get_parent_index();
         }
@@ -143,7 +143,9 @@ impl Data {
     /// Invalidate all associations (useful when new traces are added)
     pub fn invalidate_associations(&mut self) {
         for trace in &mut self.events {
-            trace.relation.invalidate();
+            if trace.enriched.is_none() {
+                trace.relation.invalidate();
+            }
         }
     }
 
@@ -158,7 +160,9 @@ impl Data {
         let end = (start_index + window).min(self.events.len());
 
         for trace in &mut self.events[start..end] {
-            trace.relation.invalidate();
+            if trace.enriched.is_none() {
+                trace.relation.invalidate();
+            }
         }
     }
 }
@@ -200,9 +204,24 @@ pub struct Trace {
 
     /// Parent/child relationship with other traces
     pub relation: TraceRelation,
+
+    /// File-only enriched merged-log context
+    pub enriched: Option<Box<EnrichedTrace>>,
 }
 
 impl Trace {
+    /// Timeline timestamp in milliseconds: enriched elapsed time when present, otherwise the original log time.
+    pub fn timeline_ms(&self) -> i64 {
+        self.enriched.as_ref().map_or(self.timestamp, |info| info.prefix.t_ms)
+    }
+
+    /// Whether this event belongs to the gNB backbone (always true for ordinary logs).
+    pub fn is_backbone(&self) -> bool {
+        self.enriched
+            .as_ref()
+            .is_none_or(|info| info.prefix.source == crate::interface::types::SourceLog::ENB)
+    }
+
     /// Parse ASN.1 text from RRC messages and return as JSON
     ///
     /// # Returns

@@ -21,8 +21,13 @@ use tramex_tools::{
 /// Number of frames per hyper frame
 const FRAMES_PER_HFN: usize = 1024;
 
-/// Number of slots per frame (2 slots/subframe × 10 subframes)
-const SLOTS_PER_FRAME: usize = 20;
+/// Number of slots per frame in legacy mu=1 logs (2 slots/subframe × 10 subframes)
+const LEGACY_SLOTS_PER_FRAME: usize = 20;
+
+/// Serde default for the legacy slots-per-frame value.
+fn legacy_slots_per_frame() -> usize {
+    LEGACY_SLOTS_PER_FRAME
+}
 
 /// Default X window size in frames (1 frame = 10ms)
 const DEFAULT_WINDOW_FRAMES: u16 = 10;
@@ -46,8 +51,8 @@ const HOVER_DIST_SQ: f32 = 8.0 * 8.0;
 const TOOLTIP_ANCHOR: PopupAnchor = PopupAnchor::Pointer;
 
 /// Compute the absolute slot index of a (hfn, frame, slot) triplet
-fn global_slot(hfn: u32, frame: u16, slot: u8) -> usize {
-    (hfn as usize * FRAMES_PER_HFN + frame as usize) * SLOTS_PER_FRAME + slot as usize
+fn global_slot(hfn: u32, frame: u16, slot: u8, spf: usize) -> usize {
+    (hfn as usize * FRAMES_PER_HFN + frame as usize) * spf + slot as usize
 }
 
 /// A measurement sample extracted from a PUSCH / PUCCH trace
@@ -73,6 +78,13 @@ impl PowerSample {
         let AdditionalInfos::PHYInfos(phy) = &trace.additional_infos else {
             return None;
         };
+        if let Some(info) = trace.enriched.as_ref()
+            && (info.prefix.source != tramex_tools::interface::types::SourceLog::ENB
+                || phy.direction != tramex_tools::interface::types::Direction::UL
+                || info.prefix.hfn.is_none())
+        {
+            return None;
+        }
         let measurements = match &phy.channel_data {
             PHYChannelData::Pusch { measurements, .. } | PHYChannelData::Pucch { measurements, .. } => measurements.clone(),
             _ => return None,
@@ -91,8 +103,8 @@ impl PowerSample {
     }
 
     /// Absolute slot index of this sample
-    fn global_slot(&self) -> usize {
-        global_slot(self.hfn, self.frame, self.slot)
+    fn global_slot(&self, spf: usize) -> usize {
+        global_slot(self.hfn, self.frame, self.slot, spf)
     }
 }
 
@@ -182,6 +194,10 @@ pub struct PowerPanel {
     /// Sub-slot drag remainder, so slow drags still pan
     #[serde(skip)]
     drag_remainder: f32,
+
+    /// Slots in one frame for the current numerology.
+    #[serde(skip, default = "legacy_slots_per_frame")]
+    slots_per_frame: usize,
 }
 
 impl Default for PowerPanel {
@@ -203,12 +219,13 @@ impl PowerPanel {
             end_limit: (0, 0, 0),
             has_first_event: false,
             drag_remainder: 0.0,
+            slots_per_frame: LEGACY_SLOTS_PER_FRAME,
         }
     }
 
     /// Total number of slots in the display window
     fn window_total_slots(&self) -> usize {
-        self.window_frames.max(1) as usize * SLOTS_PER_FRAME
+        self.window_frames.max(1) as usize * self.slots_per_frame
     }
 
     /// Compute the HFN for a new event, handling frame wraparound (0..1023)
@@ -257,7 +274,7 @@ impl PowerPanel {
 
     /// Shift the X window by a signed number of slots
     fn shift_slots(&mut self, delta: isize) {
-        self.start_slot = (self.start_slot as isize + delta).max(0) as usize;
+        self.start_slot = self.start_slot.saturating_add_signed(delta);
     }
 
     /// Point color for a channel type
@@ -286,12 +303,12 @@ impl PowerPanel {
 
             ui.separator();
 
-            let spf = SLOTS_PER_FRAME as isize;
+            let spf = self.slots_per_frame as isize;
             if ui.button("◀◀").clicked() {
                 self.shift_slots(-spf);
             }
-            let sf = self.start_slot / SLOTS_PER_FRAME % FRAMES_PER_HFN;
-            let ef = (self.start_slot + self.window_total_slots() - 1) / SLOTS_PER_FRAME % FRAMES_PER_HFN;
+            let sf = self.start_slot / self.slots_per_frame % FRAMES_PER_HFN;
+            let ef = (self.start_slot + self.window_total_slots() - 1) / self.slots_per_frame % FRAMES_PER_HFN;
             ui.label(format!("Frames {}-{}", sf, ef));
             if ui.button("▶▶").clicked() {
                 self.shift_slots(spf);
@@ -353,19 +370,23 @@ impl PowerPanel {
         let x_of = |g: usize| -> f32 { plot_left + (g - start_slot) as f32 / window_slots as f32 * plot_width };
 
         // Visible samples (list is sorted by absolute slot)
-        let lo = self.samples.partition_point(|s| s.global_slot() < start_slot);
-        let hi = self.samples.partition_point(|s| s.global_slot() < end_slot);
+        let lo = self
+            .samples
+            .partition_point(|s| s.global_slot(self.slots_per_frame) < start_slot);
+        let hi = self
+            .samples
+            .partition_point(|s| s.global_slot(self.slots_per_frame) < end_slot);
         let visible: Vec<&PowerSample> = self.samples[lo..hi].iter().filter(|s| self.is_shown(s)).collect();
 
         // Focused sample X position (if it is visible)
         let focused_x = self
             .focused_trace_index
             .and_then(|idx| visible.iter().find(|s| s.trace_index == idx))
-            .map(|s| x_of(s.global_slot()));
+            .map(|s| x_of(s.global_slot(self.slots_per_frame)));
 
         // Frame boundaries within the window, shared by every graph and the X axis
-        let first_boundary = start_slot.div_ceil(SLOTS_PER_FRAME) * SLOTS_PER_FRAME;
-        let boundaries: Vec<usize> = (first_boundary..end_slot).step_by(SLOTS_PER_FRAME).collect();
+        let first_boundary = start_slot.div_ceil(self.slots_per_frame) * self.slots_per_frame;
+        let boundaries: Vec<usize> = (first_boundary..end_slot).step_by(self.slots_per_frame).collect();
 
         let pointer_pos = response.hover_pos();
         let mut hovered: Option<(&PowerSample, Metric)> = None;
@@ -390,7 +411,7 @@ impl PowerPanel {
             // Vertical frame boundaries
             for &g in &boundaries {
                 let x = x_of(g);
-                let is_hfn_boundary = (g / SLOTS_PER_FRAME).is_multiple_of(FRAMES_PER_HFN);
+                let is_hfn_boundary = (g / self.slots_per_frame).is_multiple_of(FRAMES_PER_HFN);
                 let color = if is_hfn_boundary {
                     theme.line_strong
                 } else {
@@ -454,7 +475,7 @@ impl PowerPanel {
                 let Some(v) = metric.value(&sample.measurements) else {
                     continue;
                 };
-                let pos = Pos2::new(x_of(sample.global_slot()), y_of(v));
+                let pos = Pos2::new(x_of(sample.global_slot(self.slots_per_frame)), y_of(v));
                 let color = Self::channel_color(sample.channel_type, is_dark);
                 let is_focused = self.focused_trace_index == Some(sample.trace_index);
 
@@ -479,7 +500,7 @@ impl PowerPanel {
         let step = boundaries.len().div_ceil(max_labels).max(1);
         let label_y = plots_bottom + X_LABEL_HEIGHT / 2.0;
         for &g in boundaries.iter().step_by(step) {
-            let frame = g / SLOTS_PER_FRAME % FRAMES_PER_HFN;
+            let frame = g / self.slots_per_frame % FRAMES_PER_HFN;
             painter.text(
                 Pos2::new(x_of(g), label_y),
                 egui::Align2::CENTER_CENTER,
@@ -548,15 +569,28 @@ impl EventSubscriber for PowerPanel {
         PanelGroup::Radio
     }
 
-    fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
+    fn on_metadata_changed(&mut self, metadata: &tramex_tools::interface::parse_config::FileMetadata) {
+        self.slots_per_frame = if metadata.enriched.is_some() {
+            metadata
+                .dl_mu
+                .and_then(|mu| (mu <= 1).then_some(10usize << mu))
+                .unwrap_or(LEGACY_SLOTS_PER_FRAME)
+        } else {
+            LEGACY_SLOTS_PER_FRAME
+        };
+    }
 
     fn on_event_added(&mut self, event: &Trace, index: usize, _context: &EventContext) {
         let Some(mut sample) = PowerSample::from_trace(event, index) else {
             return;
         };
-        sample.hfn = self.compute_hfn(sample.frame, sample.slot);
-        let key = sample.global_slot();
-        let pos = self.samples.partition_point(|s| s.global_slot() <= key);
+        sample.hfn = event
+            .enriched
+            .as_ref()
+            .and_then(|info| info.prefix.hfn)
+            .unwrap_or_else(|| self.compute_hfn(sample.frame, sample.slot));
+        let key = sample.global_slot(self.slots_per_frame);
+        let pos = self.samples.partition_point(|s| s.global_slot(self.slots_per_frame) <= key);
         self.samples.insert(pos, sample);
     }
 
@@ -568,14 +602,29 @@ impl EventSubscriber for PowerPanel {
         // sample (by trace index) as a proxy.
         let target = match crate::panels::focus_phy(event, index, context.all_events) {
             Some((phy_idx, phy)) => {
-                self.focused_trace_index = Some(phy_idx);
-                Some(global_slot(self.hfn_for(phy_idx, phy.frame, phy.slot), phy.frame, phy.slot))
+                let carrier = context.all_events.get(phy_idx);
+                if carrier.is_some_and(|trace| trace.enriched.is_some())
+                    && carrier
+                        .and_then(|trace| trace.enriched.as_ref())
+                        .and_then(|info| info.prefix.hfn)
+                        .is_none()
+                {
+                    self.focused_trace_index = None;
+                    None
+                } else {
+                    self.focused_trace_index = Some(phy_idx);
+                    let hfn = carrier
+                        .and_then(|trace| trace.enriched.as_ref())
+                        .and_then(|info| info.prefix.hfn)
+                        .unwrap_or_else(|| self.hfn_for(phy_idx, phy.frame, phy.slot));
+                    Some(global_slot(hfn, phy.frame, phy.slot, self.slots_per_frame))
+                }
             }
             None => self
                 .samples
                 .iter()
                 .min_by_key(|s| s.trace_index.abs_diff(index))
-                .map(PowerSample::global_slot),
+                .map(|sample| sample.global_slot(self.slots_per_frame)),
         };
         if let Some(slot) = target {
             self.center_on(slot);
@@ -589,6 +638,7 @@ impl EventSubscriber for PowerPanel {
         self.end_limit = (0, 0, 0);
         self.has_first_event = false;
         self.drag_remainder = 0.0;
+        self.slots_per_frame = LEGACY_SLOTS_PER_FRAME;
     }
 
     fn show_window(&mut self, ctx: &egui::Context, open: &mut bool) -> Result<(), TramexError> {
@@ -609,5 +659,68 @@ impl EventSubscriber for PowerPanel {
 impl super::PanelView for PowerPanel {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_power(ui);
+    }
+}
+
+#[cfg(test)]
+mod enriched_tests {
+    use super::*;
+    use crate::panels::enriched_test_utils::{enrich, pusch};
+    use tramex_tools::interface::interface_file::enriched::EnrichedInputs;
+    use tramex_tools::interface::layer::Layers;
+    use tramex_tools::interface::types::SourceLog;
+
+    fn context<'a>(
+        events: &'a [Trace],
+        metadata: &'a tramex_tools::interface::parse_config::FileMetadata,
+        layers: &'a Layers,
+    ) -> EventContext<'a> {
+        EventContext {
+            all_events: events,
+            current_index: 0,
+            layers,
+            metadata,
+        }
+    }
+
+    #[test]
+    fn imported_power_samples_use_exact_hfn_and_skip_unresolved_or_ue() {
+        let first = enrich(pusch(1023, 19), SourceLog::ENB, Some(0));
+        let second = enrich(pusch(1023, 19), SourceLog::ENB, Some(1));
+        let unresolved = enrich(pusch(1, 0), SourceLog::ENB, None);
+        let ue = enrich(pusch(1, 1), SourceLog::UE, Some(1));
+        let events = vec![first, second, unresolved, ue];
+        let metadata = tramex_tools::interface::parse_config::FileMetadata::default();
+        let layers = Layers::default();
+        let cx = context(&events, &metadata, &layers);
+        let mut panel = PowerPanel::new();
+        for (index, event) in events.iter().enumerate() {
+            panel.on_event_added(event, index, &cx);
+        }
+        assert_eq!(panel.samples.len(), 2);
+        assert_eq!(panel.samples[1].hfn, 1);
+        panel.on_event_focused(&events[1], 1, &cx);
+        let expected = global_slot(1, 1023, 19, panel.slots_per_frame);
+        assert_eq!(panel.start_slot, expected.saturating_sub(panel.window_total_slots() / 2));
+    }
+
+    #[test]
+    fn enriched_metadata_controls_slots_per_frame() {
+        let mut metadata = tramex_tools::interface::parse_config::FileMetadata::default();
+        metadata.enriched = Some(EnrichedInputs {
+            ue: "u".to_owned(),
+            gnb: "g".to_owned(),
+            mme: "m".to_owned(),
+            ue_offset_ms: 0,
+            mme_offset_ms: 0,
+            event_count: 1,
+        });
+        metadata.dl_mu = Some(0);
+        let mut panel = PowerPanel::new();
+        panel.on_metadata_changed(&metadata);
+        assert_eq!(panel.slots_per_frame, 10);
+        metadata.dl_mu = Some(1);
+        panel.on_metadata_changed(&metadata);
+        assert_eq!(panel.slots_per_frame, 20);
     }
 }

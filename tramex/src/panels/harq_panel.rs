@@ -4,7 +4,7 @@
 //! colored by HARQ process number. The focused event arrow is highlighted.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::NAVIGATE_REQUEST_ID;
+use crate::panels::{NAVIGATE_REQUEST_ID, plot_hfn, radio_facts};
 use crate::theme::{ArrowColors, ThemeColors};
 use egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 use tramex_tools::{
@@ -59,6 +59,8 @@ struct HarqArrow {
     harq: Option<u8>,
     /// Label text displayed on the arrow
     label: String,
+    /// Imported capture-relative HFN, when supplied by an enriched artifact.
+    imported_hfn: Option<u32>,
     /// Hyper Frame Number (for frame wrap handling)
     hfn: u32,
     /// System Frame Number
@@ -80,6 +82,10 @@ impl HarqArrow {
             _ => return None,
         };
 
+        if trace.enriched.is_some() && trace.enriched.as_ref().and_then(|info| info.prefix.hfn).is_none() {
+            return None;
+        }
+
         // Skip harq=si events (MIB/SIB carry)
         if phy.harq_si {
             return None;
@@ -93,7 +99,8 @@ impl HarqArrow {
             return None;
         }
 
-        let (harq, label) = match &phy.channel_data {
+        let facts = radio_facts(trace);
+        let (harq, mut label) = match &phy.channel_data {
             PHYChannelData::Pdcch {
                 dci,
                 harq_process,
@@ -128,27 +135,70 @@ impl HarqArrow {
             PHYChannelData::Pusch {
                 retx, rv_idx, crc, ack, ..
             } => {
-                let crc_str = crc.map_or("-", |v| if v { "OK" } else { "KO" });
-                let ack_str = ack.as_deref().unwrap_or("-");
-                let label = format!(
-                    "{}:{} PUSCH retx={} rv_idx={} crc={} ack={}",
-                    phy.frame,
-                    phy.slot,
-                    fmt_opt(*retx),
-                    fmt_opt(*rv_idx),
-                    crc_str,
-                    ack_str,
-                );
+                let label = if trace.enriched.is_some() {
+                    format!(
+                        "{}:{} PUSCH retx={} rv_idx={}",
+                        phy.frame,
+                        phy.slot,
+                        fmt_opt(*retx),
+                        fmt_opt(*rv_idx),
+                    )
+                } else {
+                    let crc_str = crc.map_or("-", |v| if v { "OK" } else { "KO" });
+                    let ack_str = ack.as_deref().unwrap_or("-");
+                    format!(
+                        "{}:{} PUSCH retx={} rv_idx={} crc={} ack={}",
+                        phy.frame,
+                        phy.slot,
+                        fmt_opt(*retx),
+                        fmt_opt(*rv_idx),
+                        crc_str,
+                        ack_str,
+                    )
+                };
                 (phy.harq, label)
             }
             PHYChannelData::Pucch { format, ack, .. } => {
-                // Skip PUCCH without HARQ feedback (SR-only, CSI-only)
-                let ack = ack.as_deref()?;
-                let label = format!("{}:{} PUCCH format={} ack={}", phy.frame, phy.slot, fmt_opt(*format), ack);
-                (None, label) // No HARQ process on PUCCH
+                if trace.enriched.is_some() {
+                    if facts.ue_tx.is_none() && facts.gnb_rx.is_none() {
+                        return None;
+                    }
+                    let label = format!("{}:{} PUCCH format={}", phy.frame, phy.slot, fmt_opt(*format));
+                    (None, label)
+                } else {
+                    // Skip PUCCH without HARQ feedback (SR-only, CSI-only)
+                    let ack = ack.as_deref()?;
+                    let label = format!("{}:{} PUCCH format={} ack={}", phy.frame, phy.slot, fmt_opt(*format), ack);
+                    (None, label) // No HARQ process on PUCCH
+                }
             }
             PHYChannelData::None => return None,
         };
+
+        if trace.enriched.is_some() {
+            match &phy.channel_data {
+                PHYChannelData::Pdsch { .. } => {
+                    if let Some(crc) = facts.ue_crc {
+                        label.push_str(&format!(" UE RX CRC={crc}"));
+                    }
+                }
+                PHYChannelData::Pusch { .. } | PHYChannelData::Pucch { .. } => {
+                    if let Some(crc) = facts.gnb_crc {
+                        label.push_str(&format!(" gNB RX CRC={crc}"));
+                    }
+                    if let Some(bits) = facts.ue_tx {
+                        label.push_str(&format!(" UE HARQ TX={bits}"));
+                    }
+                    if let Some(bits) = facts.gnb_rx {
+                        label.push_str(&format!(" gNB HARQ RX={bits}"));
+                    }
+                    if facts.disagrees() {
+                        label.push_str(" (disagree)");
+                    }
+                }
+                _ => {}
+            }
+        }
 
         Some(HarqArrow {
             trace_index: index,
@@ -156,6 +206,7 @@ impl HarqArrow {
             _channel_type: phy.channel_type,
             harq,
             label,
+            imported_hfn: trace.enriched.is_some().then(|| plot_hfn(trace, || 0)).flatten(),
             hfn: 0, // Will be set by HarqPanel during insertion
             frame: phy.frame,
             slot: phy.slot,
@@ -299,7 +350,9 @@ impl HarqPanel {
         self.has_first_event = false;
         self.end_limit = (0, 0, 0);
         for arrow in arrows.iter_mut() {
-            arrow.hfn = self.compute_hfn(arrow.frame, arrow.slot);
+            arrow.hfn = arrow
+                .imported_hfn
+                .unwrap_or_else(|| self.compute_hfn(arrow.frame, arrow.slot));
         }
         arrows.sort_by_key(|a| (a.hfn, a.frame, a.slot));
 
@@ -536,7 +589,9 @@ impl EventSubscriber for HarqPanel {
             }
 
             // Compute HFN for this arrow using anti-wrap logic
-            arrow.hfn = self.compute_hfn(arrow.frame, arrow.slot);
+            arrow.hfn = arrow
+                .imported_hfn
+                .unwrap_or_else(|| self.compute_hfn(arrow.frame, arrow.slot));
 
             // Insert sorted by (hfn, frame, slot)
             let key: SfnKey = (arrow.hfn, arrow.frame, arrow.slot);
@@ -627,5 +682,68 @@ impl EventSubscriber for HarqPanel {
 impl super::PanelView for HarqPanel {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_harq(ui);
+    }
+}
+
+#[cfg(test)]
+mod enriched_tests {
+    use super::*;
+    use crate::panels::enriched_test_utils::{enrich, phy, pusch};
+    use tramex_tools::interface::layer::Layers;
+    use tramex_tools::interface::parse_config::FileMetadata;
+    use tramex_tools::interface::types::SourceLog;
+
+    #[test]
+    fn imported_hfn_and_raw_feedback_labels_survive_rebuild() {
+        let mut ul = enrich(pusch(0, 1), SourceLog::ENB, Some(2));
+        ul.text = Some(vec![
+            "00:00:00.000 [PHY] UL 019f 01 479f 0.1 PUSCH: harq=0 crc=FAIL ack=111".to_owned(),
+        ]);
+        ul.enriched.as_mut().unwrap().prefix.ue_harq_tx = Some("011".to_owned());
+        let arrow = HarqArrow::from_trace(&ul, 0).unwrap();
+        assert_eq!(arrow.imported_hfn, Some(2));
+        assert!(arrow.label.contains("gNB RX CRC=FAIL"));
+        assert!(arrow.label.contains("UE HARQ TX=011"));
+        assert!(arrow.label.contains("gNB HARQ RX=111"));
+        assert!(arrow.label.contains("(disagree)"));
+
+        let metadata = FileMetadata::default();
+        let layers = Layers::default();
+        let events = vec![ul];
+        let context = EventContext {
+            all_events: &events,
+            current_index: 0,
+            layers: &layers,
+            metadata: &metadata,
+        };
+        let mut panel = HarqPanel::new();
+        panel.on_event_added(&events[0], 0, &context);
+        assert_eq!(panel.arrows[0].hfn, 2);
+        panel.rebuild_window(&events, 0);
+        assert_eq!(panel.arrows[0].hfn, 2);
+    }
+
+    #[test]
+    fn copied_pdsch_crc_is_labeled_and_unresolved_is_skipped() {
+        let mut dl = enrich(
+            phy(
+                PHYChannelType::PDSCH,
+                Direction::DL,
+                4,
+                2,
+                PHYChannelData::Pdsch {
+                    retx: None,
+                    rv_idx: None,
+                },
+            ),
+            SourceLog::ENB,
+            Some(1),
+        );
+        dl.enriched.as_mut().unwrap().prefix.ue_crc = Some("OK".to_owned());
+        let arrow = HarqArrow::from_trace(&dl, 0).unwrap();
+        assert!(arrow.label.contains("UE RX CRC=OK"));
+
+        let unresolved = enrich(pusch(4, 2), SourceLog::ENB, None);
+        assert!(HarqArrow::from_trace(&unresolved, 0).is_none());
     }
 }

@@ -293,6 +293,10 @@ pub struct ResourceBlocks {
     #[serde(skip)]
     focused_phy_info: Option<PHYInfos>,
 
+    /// Exact imported HFN of the focused carrier, when known.
+    #[serde(skip)]
+    focused_phy_hfn: Option<u32>,
+
     /// Set when the view needs to auto-scroll to bring the focused event into view
     #[serde(skip)]
     scroll_pending: bool,
@@ -327,6 +331,7 @@ impl ResourceBlocks {
             end_limit: (0, 0, 0),
             focused_trace_index: None,
             focused_phy_info: None,
+            focused_phy_hfn: None,
             scroll_pending: false,
             needs_rebuild: true,
             view_mode: ViewMode::default(),
@@ -541,12 +546,13 @@ impl ResourceBlocks {
         let phy = self.focused_phy_info.as_ref()?;
         let spf = self.slots_per_frame();
         let frame_per_hfn = self.frame_per_hfn();
-        let hfn = self
-            .phy_events
-            .iter()
-            .find(|e| e.phy_info.frame == phy.frame && e.phy_info.slot == phy.slot)
-            .map(|e| e.hfn)
-            .unwrap_or(self.end_limit.0);
+        let hfn = self.focused_phy_hfn.or_else(|| {
+            self.phy_events
+                .iter()
+                .find(|e| e.phy_info.frame == phy.frame && e.phy_info.slot == phy.slot)
+                .map(|e| e.hfn)
+                .or(Some(self.end_limit.0))
+        })?;
         Some((hfn as usize * frame_per_hfn + phy.frame as usize) * spf + phy.slot as usize)
     }
 
@@ -1290,15 +1296,23 @@ impl ResourceBlocks {
     }
 
     /// Add a PHY event to the cache
-    fn add_phy_event(&mut self, trace_index: usize, phy_info: PHYInfos) {
-        let mut hfn = self.end_limit.0; // hyper frame number
+    fn add_phy_event(&mut self, trace_index: usize, phy_info: PHYInfos, imported_hfn: Option<u32>) {
+        let mut hfn = imported_hfn.unwrap_or(self.end_limit.0); // hyper frame number
         let frame = phy_info.frame;
         let slot = phy_info.slot;
         let spf = self.slots_per_frame();
         let frame_per_hfn = self.frame_per_hfn();
 
         // Update limits
-        if self.start_limit == (0, 0, 0) {
+        if imported_hfn.is_some() {
+            if self.phy_events.is_empty() {
+                self.start_limit = (hfn, frame, slot);
+                self.end_limit = (hfn, frame, slot);
+            } else {
+                self.start_limit = self.start_limit.min((hfn, frame, slot));
+                self.end_limit = self.end_limit.max((hfn, frame, slot));
+            }
+        } else if self.start_limit == (0, 0, 0) {
             // First event ever
             self.start_limit = (0, frame, slot);
             self.end_limit = (0, frame, slot);
@@ -1307,7 +1321,7 @@ impl ResourceBlocks {
         // Compare using current HFN (will adjust if needed)
         let candidate_pos = (frame, slot);
 
-        if candidate_pos > (self.end_limit.1, self.end_limit.2) {
+        if imported_hfn.is_none() && candidate_pos > (self.end_limit.1, self.end_limit.2) {
             // Event extends range backward (old event from earlier HFN)
             // Check for anti-wrap
             let end_frame = self.end_limit.1;
@@ -1318,7 +1332,7 @@ impl ResourceBlocks {
             } else {
                 self.end_limit = (hfn, frame, slot);
             }
-        } else if candidate_pos < (self.end_limit.1, self.end_limit.2) {
+        } else if imported_hfn.is_none() && candidate_pos < (self.end_limit.1, self.end_limit.2) {
             // Event extends the range forward
             // Check for wrap
             let end_frame = self.end_limit.1;
@@ -1354,6 +1368,7 @@ impl ResourceBlocks {
     pub fn clear_slots(&mut self) {
         self.slots.clear();
         self.phy_events.clear();
+        self.focused_phy_hfn = None;
         self.start_slot = 0;
         self.needs_rebuild = true;
     }
@@ -1376,7 +1391,11 @@ impl EventSubscriber for ResourceBlocks {
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PUCCH
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PRACH
             ) {
-                self.add_phy_event(index, phy_info.clone());
+                let imported = event.enriched.as_ref().and_then(|info| info.prefix.hfn);
+                if event.enriched.is_some() && imported.is_none() {
+                    return;
+                }
+                self.add_phy_event(index, phy_info.clone(), imported);
             }
         }
     }
@@ -1387,8 +1406,19 @@ impl EventSubscriber for ResourceBlocks {
 
         // If the focused event is a PHY trace or is carried by one, center the grid on it
         if let Some((phy_idx, phy)) = crate::panels::focus_phy(event, index, context.all_events) {
+            let carrier = context.all_events.get(phy_idx);
+            let imported = carrier
+                .and_then(|trace| trace.enriched.as_ref())
+                .and_then(|info| info.prefix.hfn);
+            if carrier.is_some_and(|trace| trace.enriched.is_some()) && imported.is_none() {
+                self.focused_trace_index = None;
+                self.focused_phy_info = None;
+                self.focused_phy_hfn = None;
+                return;
+            }
             self.focused_trace_index = Some(phy_idx);
             self.focused_phy_info = Some(phy.clone());
+            self.focused_phy_hfn = imported;
             self.scroll_pending = true;
 
             if let Some(event_global_slot) = self.focused_global_slot() {
@@ -1400,6 +1430,10 @@ impl EventSubscriber for ResourceBlocks {
                     self.needs_rebuild = true;
                 }
             }
+        } else if event.enriched.is_some() {
+            self.focused_trace_index = None;
+            self.focused_phy_info = None;
+            self.focused_phy_hfn = None;
         }
     }
 
@@ -1411,6 +1445,7 @@ impl EventSubscriber for ResourceBlocks {
         self.end_limit = (0, 0, 0);
         self.focused_trace_index = None;
         self.focused_phy_info = None;
+        self.focused_phy_hfn = None;
         self.scroll_pending = false;
         self.num_prbs = DEFAULT_NUM_PRBS;
         self.slots_per_subframe = DEFAULT_SLOTS_PER_SUBFRAME;
@@ -1454,5 +1489,54 @@ impl EventSubscriber for ResourceBlocks {
 impl super::PanelView for ResourceBlocks {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_grid(ui);
+    }
+}
+
+#[cfg(test)]
+mod enriched_tests {
+    use super::*;
+    use crate::panels::enriched_test_utils::{enrich, pusch};
+    use tramex_tools::interface::layer::Layers;
+    use tramex_tools::interface::types::SourceLog;
+
+    #[test]
+    fn imported_hfn_focus_distinguishes_repeated_post_wrap_slot() {
+        let first = enrich(pusch(1023, 19), SourceLog::ENB, Some(0));
+        let second = enrich(pusch(1023, 19), SourceLog::ENB, Some(1));
+        let events = vec![first, second];
+        let metadata = tramex_tools::interface::parse_config::FileMetadata::default();
+        let layers = Layers::default();
+        let context = EventContext {
+            all_events: &events,
+            current_index: 1,
+            layers: &layers,
+            metadata: &metadata,
+        };
+        let mut panel = ResourceBlocks::new();
+        panel.on_event_added(&events[0], 0, &context);
+        panel.on_event_added(&events[1], 1, &context);
+        panel.on_event_focused(&events[1], 1, &context);
+        assert_eq!(panel.focused_phy_hfn, Some(1));
+        let expected = (1 * panel.frame_per_hfn() + 1023) * panel.slots_per_frame() + 19;
+        assert_eq!(panel.focused_global_slot(), Some(expected));
+    }
+
+    #[test]
+    fn unresolved_imported_phy_is_not_cached_or_focused() {
+        let unresolved = enrich(pusch(4, 2), SourceLog::ENB, None);
+        let events = vec![unresolved];
+        let metadata = tramex_tools::interface::parse_config::FileMetadata::default();
+        let layers = Layers::default();
+        let context = EventContext {
+            all_events: &events,
+            current_index: 0,
+            layers: &layers,
+            metadata: &metadata,
+        };
+        let mut panel = ResourceBlocks::new();
+        panel.on_event_added(&events[0], 0, &context);
+        assert!(panel.phy_events.is_empty());
+        panel.on_event_focused(&events[0], 0, &context);
+        assert!(panel.focused_phy_info.is_none());
     }
 }

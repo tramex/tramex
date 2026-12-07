@@ -10,6 +10,7 @@ use crate::tramex_error;
 use std::path::PathBuf;
 //use std::collections::HashMap;
 
+use super::enriched;
 use super::file_index::FileIndex;
 use super::utils_file::parse_one_block;
 
@@ -65,9 +66,31 @@ impl Default for File {
 }
 
 impl InterfaceTrait for File {
+    /// Ask for more data to the interface, parse the file and add the data to the data structure
     fn get_more_data(&mut self, _layer_list: Layers, data: &mut Data) -> Result<(), Vec<TramexError>> {
         if self.full_read {
             return Ok(());
+        }
+        // Enriched files are not parsed by batch
+        if self.index.is_none() && enriched::is_enriched(&self.file_content) {
+            self.full_read = true;
+            if !data.events.is_empty() {
+                return Err(vec![tramex_error!(
+                    "Enriched logs require an empty event store".to_string(),
+                    ErrorCode::FileParsing
+                )]);
+            }
+            return match enriched::decode(&self.file_content) {
+                Ok((metadata, index, events)) => {
+                    let count = events.len();
+                    data.metadata = metadata;
+                    data.events = events;
+                    self.index = Some(index);
+                    self.current_log_index = count;
+                    Ok(())
+                }
+                Err(error) => Err(vec![error]),
+            };
         }
 
         // Parse metadata on first call and build index

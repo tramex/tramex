@@ -102,6 +102,7 @@ impl FileParser for NGAPParser {
             text: Some(text),
             binary,
             relation: TraceRelation::default(),
+            enriched: None,
         };
         Ok(trace)
     }

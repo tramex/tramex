@@ -1,7 +1,9 @@
 //! Navigation Panel - Controls for navigating through events
 
+use crate::panels::elapsed_label;
 use eframe::egui;
 use tramex_tools::data::Trace;
+use tramex_tools::interface::interface_file::enriched::source_label;
 
 /// Snapshot of application state needed by NavigationPanel
 pub struct NavState<'a> {
@@ -135,6 +137,8 @@ impl NavigationPanel {
 
             let current_display = if state.event_count == 0 {
                 "--".to_string()
+            } else if state.current_event.is_some_and(|trace| trace.enriched.is_some()) {
+                (state.current_index + 1).to_string()
             } else {
                 state.current_index.to_string()
             };
@@ -170,7 +174,7 @@ impl NavigationPanel {
                 }
             } else {
                 // Show as clickable label
-                let label = egui::RichText::new(format!("{}", current_display))
+                let label = egui::RichText::new(current_display.clone())
                     .color(colors.accent)
                     .strong()
                     .underline();
@@ -178,7 +182,7 @@ impl NavigationPanel {
                 if response.on_hover_text("Click to jump to event").clicked() {
                     self.editing_index = true;
                     self.just_entered_edit = true;
-                    self.index_edit_buf = format!("{}", current_display);
+                    self.index_edit_buf = current_display;
                 }
             }
 
@@ -189,12 +193,22 @@ impl NavigationPanel {
             if let Some(trace) = state.current_event {
                 ui.separator();
 
-                ui.label("Time");
-                ui.label(
-                    egui::RichText::new(Self::format_timestamp(trace.timestamp))
-                        .color(colors.text)
-                        .monospace(),
-                );
+                if let Some(info) = trace.enriched.as_deref() {
+                    ui.label("Elapsed");
+                    ui.label(egui::RichText::new(elapsed_label(trace.timeline_ms())).monospace())
+                        .on_hover_text(format!(
+                            "original {} · observer {}",
+                            Self::format_timestamp(trace.timestamp),
+                            source_label(info.prefix.source)
+                        ));
+                } else {
+                    ui.label("Time");
+                    ui.label(
+                        egui::RichText::new(Self::format_timestamp(trace.timestamp))
+                            .color(colors.text)
+                            .monospace(),
+                    );
+                }
             }
         });
     }

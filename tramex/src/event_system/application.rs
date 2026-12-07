@@ -192,10 +192,12 @@ impl Application {
 
         // Add events to store
         let range = self.event_store.add_events(new_events);
+        let is_initial_enriched_batch = range.start == 0 && self.metadata.enriched.is_some();
 
-        // Compute associations for the new batch (with lookback for cross-batch relationships)
-        let batch_start = range.start;
-        self.event_store.compute_associations(&self.association_rules, batch_start);
+        if self.metadata.enriched.is_none() {
+            let batch_start = range.start;
+            self.event_store.compute_associations(&self.association_rules, batch_start);
+        }
 
         // Create context for subscribers
         let context = EventContext {
@@ -212,8 +214,11 @@ impl Application {
             }
         }
 
-        // For auto-loading sources, automatically navigate to the last event
-        if let Some(source) = &self.data_source
+        // Complete enriched links and panel caches are ready once the initial batch is notified.
+        // Plain-file focus and live-follow behavior remain unchanged.
+        if is_initial_enriched_batch {
+            self.navigate_to(0);
+        } else if let Some(source) = &self.data_source
             && source.is_auto_loading()
             && let Some(last_index) = self.event_store.len().checked_sub(1)
         {
@@ -514,7 +519,11 @@ impl Default for Application {
 mod tests {
     #![allow(clippy::missing_panics_doc)]
     use super::*;
-    use crate::event_system::FileSource;
+    use crate::event_system::{EventContext, FileSource, PanelGroup};
+    use crate::parameters::Parameters;
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
+    use tramex_tools::interface::association::AssociationStatus;
     use tramex_tools::interface::interface_file::file_handler::File;
 
     #[test]
@@ -528,5 +537,118 @@ mod tests {
             assert!(app.update().is_ok());
             assert_eq!(app.metadata().dl_mu, Some(mu));
         }
+    }
+    fn enriched_fixture() -> String {
+        [
+            "# TRAMEX-ENRICHED 1",
+            "# Cell 0x01: nr_arfcn=630328 pci=500 mode=TDD n_rb_dl=51 n_rb_ul=51 dl_mu=1 ul_mu=1",
+            "# Tramex-Inputs: {\"ue\":\"ue.log\",\"gnb\":\"gnb.log\",\"mme\":\"mme.log\",\"ue_offset_ms\":0,\"mme_offset_ms\":0,\"event_count\":3}",
+            "GNB id=17 t_ms=0 line=42 parents=2 | 23:59:59.998 [MAC] UL 019f 01 mac observation",
+            "GNB id=2 t_ms=2 line=43 ue_line=12 hfn=1 ue_harq_tx=011 | 00:00:00.000 [PHY] UL 019f 01 479f 0.0 PUSCH: harq=0 prb=3 symb=0:14 crc=FAIL ack=111",
+            "MME id=9 t_ms=3 line=1 | 00:00:00.001 [Rx] FROM x a | b",
+            "# TRAMEX-END",
+        ]
+        .join("\n")
+    }
+
+    #[derive(Default)]
+    struct ProbeState {
+        first_added: Option<(usize, AssociationStatus, usize)>,
+        first_focus: Option<(usize, usize)>,
+    }
+
+    struct Probe {
+        state: Arc<Mutex<ProbeState>>,
+    }
+
+    impl EventSubscriber for Probe {
+        fn on_event_added(&mut self, event: &tramex_tools::data::Trace, index: usize, context: &EventContext) {
+            let mut state = self.state.lock().expect("probe lock");
+            if state.first_added.is_none() {
+                state.first_added = Some((index, event.relation.parent.clone(), context.all_events.len()));
+            }
+        }
+
+        fn on_event_focused(&mut self, _event: &tramex_tools::data::Trace, index: usize, context: &EventContext) {
+            self.state
+                .lock()
+                .expect("probe lock")
+                .first_focus
+                .get_or_insert((index, context.all_events.len()));
+        }
+
+        fn on_events_cleared(&mut self) {}
+
+        fn on_metadata_changed(&mut self, _metadata: &FileMetadata) {}
+
+        fn name(&self) -> &'static str {
+            "enriched-probe"
+        }
+
+        fn group(&self) -> PanelGroup {
+            PanelGroup::Main
+        }
+
+        fn show_window(&mut self, _ctx: &egui::Context, _open: &mut bool) -> Result<(), TramexError> {
+            Ok(())
+        }
+    }
+
+    fn load_source(app: &mut Application, content: String) {
+        let source = FileSource::from_file(File::new("test.log".into(), content));
+        app.set_data_source(Box::new(source));
+        app.request_more_data().expect("source batch should load");
+        app.update().expect("application should accept batch");
+    }
+
+    #[test]
+    fn enriched_saved_forward_relations_are_visible_on_first_notify() {
+        let mut app = Application::new();
+        let mut params = Parameters::default();
+        params.file_batch_size = 1;
+        params.relation_search_window = 1;
+        params.phy_relation_search_window = 1;
+        app.set_parameters(&params);
+
+        let state = Arc::new(Mutex::new(ProbeState::default()));
+        app.subscribe(Box::new(Probe {
+            state: Arc::clone(&state),
+        }));
+        load_source(&mut app, enriched_fixture());
+
+        assert_eq!(app.event_count(), 3);
+        assert!(app.metadata().enriched.is_some());
+        assert_eq!(app.events()[0].relation.get_parent_indices(), Some(&vec![1]));
+        assert_eq!(app.events()[1].relation.get_child_indices(), Some(&vec![0]));
+        let observed = state
+            .lock()
+            .expect("probe lock")
+            .first_added
+            .clone()
+            .expect("first notification");
+        assert_eq!(observed.0, 0);
+        assert_eq!(observed.1, AssociationStatus::Found(vec![1]));
+        assert_eq!(observed.2, 3);
+        assert_eq!(state.lock().expect("probe lock").first_focus, Some((0, 3)));
+    }
+
+    #[test]
+    fn enriched_switch_back_to_plain_log_computes_legacy_links() {
+        let mut app = Application::new();
+        load_source(&mut app, enriched_fixture());
+        assert!(app.metadata().enriched.is_some());
+        assert_eq!(app.events()[0].relation.get_parent_indices(), Some(&vec![1]));
+
+        let plain_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tramex-tools/tests/gnb_assocations.log");
+        let plain = std::fs::read_to_string(plain_path).expect("plain association fixture");
+        load_source(&mut app, plain);
+
+        assert!(app.metadata().enriched.is_none());
+        assert!(
+            app.events()
+                .iter()
+                .any(|trace| trace.relation.has_parent() || trace.relation.has_child()),
+            "ordinary logs must still use the legacy association matcher"
+        );
     }
 }

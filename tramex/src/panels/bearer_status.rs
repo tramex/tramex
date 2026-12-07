@@ -353,16 +353,18 @@ impl EventSubscriber for BearerStatusPanel {
     fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
 
     fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
-        self.process_event(event, index);
+        if event.is_backbone() {
+            self.process_event(event, index);
+        }
         if index <= self.current_index {
-            let focused = context.all_events.get(self.current_index);
+            let focused = context.all_events.get(self.current_index).filter(|event| event.is_backbone());
             self.refresh_display(self.current_index, focused);
         }
     }
 
     fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
         self.current_index = index;
-        self.refresh_display(index, Some(event));
+        self.refresh_display(index, event.is_backbone().then_some(event));
     }
 
     fn on_events_cleared(&mut self) {
@@ -407,6 +409,7 @@ mod tests {
             text: Some(body.lines().map(str::to_string).collect()),
             binary: None,
             relation: TraceRelation::default(),
+            enriched: None,
         }
     }
 

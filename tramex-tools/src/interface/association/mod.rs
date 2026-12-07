@@ -36,6 +36,10 @@ pub fn compute_associations(events: &mut [Trace], rules: &AssociationRules, star
     let perspective = rules.perspective();
 
     for index in start_index..trace_count {
+        if events.get(index).is_some_and(|trace| trace.enriched.is_some()) {
+            continue;
+        }
+
         // Check if we're in the lookback window for recomputation
         let in_lookback = index < start_index + ASSOCIATION_LOOKBACK_WINDOW;
 

@@ -10,7 +10,11 @@ use std::collections::BTreeSet;
 use tramex_tools::{
     data::Trace,
     errors::TramexError,
-    interface::{association::ASSOCIATION_LOOKBACK_WINDOW, layer::Layer, types::Direction},
+    interface::{
+        association::ASSOCIATION_LOOKBACK_WINDOW,
+        layer::Layer,
+        types::{Direction, SourceLog},
+    },
 };
 
 /// Hardware element in the chronograph (only UE and BST for MAC/RLC/PDCP)
@@ -50,6 +54,13 @@ impl MessageArrow {
             Layer::MAC | Layer::RLC | Layer::PDCP => trace.layer.clone(),
             _ => return None,
         };
+        if trace
+            .enriched
+            .as_ref()
+            .is_some_and(|info| info.prefix.source == SourceLog::MME)
+        {
+            return None; // Chronograph is between UE & BST only
+        }
 
         // For MAC/RLC/PDCP, direction is extracted from the raw text
         // Format: "HH:MM:SS.mmm [LAYER] DIR ..."
@@ -62,7 +73,13 @@ impl MessageArrow {
         };
 
         // Extract the full message from raw text (everything after direction)
-        let message = Self::extract_message_from_text(trace, &direction);
+        let mut message = Self::extract_message_from_text(trace, &direction);
+        if let Some(info) = trace.enriched.as_ref() {
+            message = format!(
+                "[{}] {message}",
+                tramex_tools::interface::interface_file::enriched::source_label(info.prefix.source)
+            );
+        }
 
         Some(MessageArrow {
             trace_index: index,
@@ -550,9 +567,9 @@ impl ChronographMac {
                 let text_pos = Pos2::new((from_x + to_x) / 2.0, y - 10.0);
 
                 // Truncate text if too long
-                let max_chars = 60;
-                let display_text = if text.len() > max_chars {
-                    format!("{}...", &text[..max_chars])
+                let max_bytes = 60;
+                let display_text = if text.len() > max_bytes {
+                    format!("{}...", &text[..text.floor_char_boundary(max_bytes)])
                 } else {
                     text
                 };
@@ -614,16 +631,18 @@ impl EventSubscriber for ChronographMac {
         // Late associations: a DL trace at the end of a batch only gets its PHY
         // parent once the next batch is processed. Refresh recent arrows that are
         // still missing their carrier's frame:slot.
-        for arrow in self
-            .arrows
-            .iter_mut()
-            .rev()
-            .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
-        {
-            if arrow.frame_slot.is_none()
-                && let Some(t) = context.all_events.get(arrow.trace_index)
+        if event.enriched.is_none() {
+            for arrow in self
+                .arrows
+                .iter_mut()
+                .rev()
+                .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
             {
-                arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+                if arrow.frame_slot.is_none()
+                    && let Some(t) = context.all_events.get(arrow.trace_index)
+                {
+                    arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+                }
             }
         }
 

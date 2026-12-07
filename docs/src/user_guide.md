@@ -46,6 +46,20 @@ When using the file reader mode, the user is asked to provide the file to read w
 
 When done with the file, it is possible to close it by clicking on the `Close` button on the left vertical panel. It is necessary to close the current file to open another one or switch to the websocket mode.
 
+##### Merging UE, gNB, and core exports
+
+Tramex includes an offline merger for three previously exported Amarisoft node logs:
+
+```sh
+cargo run -p tramex-merge -- --ue ue-export.log --gnb enb-export.log --mme mme-export.log --output combined.log
+```
+
+Open `combined.log` with the normal file reader. The merger supports one compatible NR cell using numerology 0 or 1. The optional `--ue-offset-ms` and `--mme-offset-ms` values are additive clock corrections in milliseconds relative to the gNB clock; they are not RF latency compensation. Live capture synchronization, S1AP logs, and reconstruction of independently drifting clock segments are outside the merger's scope.
+
+NGAP messages are used as clock anchors, not as a filter: unmatched radio, RRC, NAS, unknown, and raw-only events remain in the output. The merger pairs PHY rows using radio coordinates and allocation, NGAP rows using complete PDU evidence, and higher-layer rows only when exact bytes and a shared carrier or container prove the match. Ambiguous alternatives are preserved and marked instead of guessing. Provenance fields link counterpart lines, parents, HARQ feedback, and validated receiver facts.
+
+The output is written atomically and an existing output file is never overwritten. Processing is local; no capture is sent over a network. Input and merged logs can still contain subscriber identifiers, keys, IP addresses, or payload data, so handle them with the same care as the original exports.
+
 #### Websocket mode
 
 When using the websocket mode, the user is asked to provide the IP address as well as the port number of the distant server. The information must be provided in the format `ws://127.0.0.1:9001` where `127.0.0.1` is the example IP address and `9001` is the example port number in the typebar below the processing mode choosing buttons. Then click on the `Connect` button.

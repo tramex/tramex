@@ -64,6 +64,10 @@ pub enum Layer {
 
     /// IP layer
     IP,
+
+    /// Other layer tag preserved from an enriched log
+    #[serde(skip)]
+    Other(String),
 }
 
 impl FromStr for Layer {
@@ -255,6 +259,7 @@ impl Layers {
             Layer::COM => matches!(self.com, LayerLogLevel::Debug),
             Layer::TRX => matches!(self.trx, LayerLogLevel::Debug),
             Layer::IP => matches!(self.ip, LayerLogLevel::Debug),
+            Layer::Other(_) => true,
         }
     }
 

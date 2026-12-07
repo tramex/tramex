@@ -1,13 +1,17 @@
 //! Message panel
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::PanelView;
+use crate::panels::{NAVIGATE_REQUEST_ID, PanelView, elapsed_label, radio_facts};
 use eframe::egui;
 
 #[cfg(feature = "ai")]
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use std::collections::HashMap;
 #[cfg(feature = "ai")]
 use tramex_tools::ai::{AIExplainStatus, AIProvider, create_connector};
-use tramex_tools::{data::Trace, errors::TramexError};
+use tramex_tools::data::{AdditionalInfos, Trace};
+use tramex_tools::errors::TramexError;
+use tramex_tools::interface::interface_file::enriched::source_label;
+use tramex_tools::interface::types::SourceLog;
 
 /// Message box
 pub struct MessageBox {
@@ -25,6 +29,13 @@ pub struct MessageBox {
 
     /// save text
     save_text: Vec<String>,
+
+    /// Reverse map from a PDSCH target to the feedback rows targeting it.
+    feedback_sources: HashMap<usize, Vec<usize>>,
+    /// Short labels for events referenced by the focused trace.
+    relation_labels: HashMap<usize, String>,
+    /// Independent full-message preference used only by raw-only rows.
+    raw_only_show_full: Option<bool>,
 
     #[cfg(feature = "ai")]
     /// AI API key (synced from settings)
@@ -59,6 +70,9 @@ impl Default for MessageBox {
             current_index: 0,
             show_full: false,
             save_text: Vec::new(),
+            feedback_sources: HashMap::new(),
+            relation_labels: HashMap::new(),
+            raw_only_show_full: None,
             #[cfg(feature = "ai")]
             ai_api_key: String::new(),
             #[cfg(feature = "ai")]
@@ -230,11 +244,165 @@ impl MessageBox {
 impl super::PanelView for MessageBox {
     fn ui(&mut self, ui: &mut egui::Ui) {
         if let Some(one_trace) = &self.current_trace {
-            display_log(ui, one_trace, &mut self.show_full, &self.save_text);
+            if let Some(enriched) = one_trace.enriched.as_deref() {
+                let empty = &[][..];
+                display_enriched(
+                    ui,
+                    one_trace,
+                    one_trace.relation.get_parent_indices().map_or(empty, Vec::as_slice),
+                    one_trace.relation.get_child_indices().map_or(empty, Vec::as_slice),
+                    enriched.feedback_indices.as_slice(),
+                    self.feedback_sources.get(&self.current_index).map_or(empty, Vec::as_slice),
+                    &self.relation_labels,
+                );
+                ui.separator();
+            }
+            let show_full = if one_trace.enriched.as_ref().is_some_and(|info| info.raw_only) {
+                self.raw_only_show_full.get_or_insert(true)
+            } else {
+                &mut self.show_full
+            };
+            display_log(ui, one_trace, show_full, &self.save_text);
         }
 
         #[cfg(feature = "ai")]
         self.ui_ai_section(ui);
+    }
+}
+
+/// Format an original time-of-day timestamp.
+fn clock_label(ms: i64) -> String {
+    let ms = ms.rem_euclid(86_400_000);
+    format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        ms / 3_600_000,
+        ms / 60_000 % 60,
+        ms / 1_000 % 60,
+        ms % 1_000
+    )
+}
+
+/// Format a compact linked-event description with observer, layer, message, and radio position.
+fn relation_label(index: usize, events: &[Trace]) -> String {
+    let Some(event) = events.get(index) else {
+        return String::new();
+    };
+    let layer = match &event.layer {
+        tramex_tools::interface::layer::Layer::Other(tag) => tag.clone(),
+        layer => format!("{layer:?}"),
+    };
+    let mut label = format!(" {layer}");
+    if let Some(message) = event.additional_infos.get_message_name() {
+        label.push(' ');
+        label.push_str(&message);
+    }
+    // if let Some((_, phy)) = crate::panels::focus_phy(event, index, events) {
+    //     label.push_str(&format!(" {}:{}", phy.frame, phy.slot));
+    // }
+    label
+}
+
+/// Render a relation link that requests navigation to `index`.
+fn link_button(ui: &mut egui::Ui, label: String, index: usize) {
+    if ui.link(label).clicked() {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(egui::Id::new(NAVIGATE_REQUEST_ID), index));
+    }
+}
+
+/// Display enriched provenance and validated cross-observer facts.
+fn display_enriched(
+    ui: &mut egui::Ui,
+    trace: &Trace,
+    parents: &[usize],
+    children: &[usize],
+    feedback: &[usize],
+    reverse_feedback: &[usize],
+    relation_labels: &HashMap<usize, String>,
+) {
+    let Some(enriched) = trace.enriched.as_deref() else { return };
+    let prefix = &enriched.prefix;
+    let observer = source_label(prefix.source);
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(format!(
+            "[{observer}] · {} · {}",
+            clock_label(trace.timestamp),
+            elapsed_label(prefix.t_ms)
+        ));
+    });
+    if let Some(line) = prefix.ue_line {
+        ui.label(format!("[UE] Also observed: line {line}"));
+    }
+    if let Some(line) = prefix.mme_line {
+        ui.label(format!("[MME] Also observed: line {line}"));
+    }
+    if enriched.raw_only {
+        ui.weak("Raw-only row: no validated decoder facts; original bytes are preserved.");
+    }
+    if prefix.ambiguous {
+        ui.colored_label(
+            crate::theme::ThemeColors::get(ui).warning,
+            "Ambiguous matching evidence was not collapsed.",
+        );
+    }
+
+    let facts = radio_facts(trace);
+    if let Some(crc) = facts.ue_crc {
+        ui.label(format!("[UE] RX CRC={crc}"));
+    }
+    if let Some(crc) = facts.gnb_crc {
+        ui.label(format!("[gNB] receiver CRC={crc}"));
+    }
+    if let Some(bits) = facts.ue_tx {
+        ui.label(format!("[UE] HARQ TX={bits}"));
+    }
+    if let Some(bits) = facts.gnb_rx {
+        ui.label(format!("[gNB] HARQ RX={bits}"));
+    }
+    if facts.disagrees() {
+        ui.colored_label(crate::theme::ThemeColors::get(ui).warning, "UE and gNB HARQ bits disagree");
+    }
+
+    if let AdditionalInfos::NGAPInfos(info) = &trace.additional_infos {
+        if let Some(endpoint) = &prefix.gnb_addr {
+            ui.label(format!("[gNB] NGAP endpoint (gnb_addr): {endpoint}"));
+        }
+        if let Some(endpoint) = &prefix.mme_self_addr {
+            ui.label(format!("[core] NGAP endpoint (mme_self_addr): {endpoint}"));
+        }
+        if let Some(endpoint) = info
+            .connection_info
+            .as_ref()
+            .filter(|endpoint| endpoint.parse::<std::net::SocketAddr>().is_ok())
+        {
+            let label = match prefix.source {
+                SourceLog::ENB => "core peer",
+                SourceLog::MME => "gNB peer",
+                SourceLog::UE => "endpoint",
+            };
+            ui.label(format!("[NGAP] {label}: {endpoint}"));
+        }
+    }
+
+    if !parents.is_empty() || !children.is_empty() || !feedback.is_empty() || !reverse_feedback.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for &index in parents {
+                let detail = relation_labels.get(&index).map_or("", String::as_str);
+                link_button(ui, format!("parent #{}{detail}", index + 1), index);
+            }
+            for &index in children {
+                let detail = relation_labels.get(&index).map_or("", String::as_str);
+                link_button(ui, format!("child #{}{detail}", index + 1), index);
+            }
+            for &index in feedback {
+                let detail = relation_labels.get(&index).map_or("", String::as_str);
+                link_button(ui, format!("feedback for #{}{detail}", index + 1), index);
+            }
+            for &index in reverse_feedback {
+                let detail = relation_labels.get(&index).map_or("", String::as_str);
+                link_button(ui, format!("feedback at #{}{detail}", index + 1), index);
+            }
+        });
     }
 }
 
@@ -250,9 +418,12 @@ fn display_log(ui: &mut egui::Ui, curr_trace: &Trace, show_full: &mut bool, _tex
             .inner_margin(egui::Margin::symmetric(8, 2))
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(format!("{:?}", &curr_trace.layer))
-                        .color(colors.on_accent)
-                        .strong(),
+                    egui::RichText::new(match &curr_trace.layer {
+                        tramex_tools::interface::layer::Layer::Other(tag) => tag.clone(),
+                        layer => format!("{layer:?}"),
+                    })
+                    .color(colors.on_accent)
+                    .strong(),
                 );
             });
         ui.label(egui::RichText::new(format!("{:?}", &curr_trace.additional_infos)).color(colors.text_weak));
@@ -349,18 +520,39 @@ impl EventSubscriber for MessageBox {
         // MessageBox doesn't need to process metadata changes
     }
 
-    fn on_event_added(&mut self, _event: &Trace, _index: usize, _context: &EventContext) {
-        // MessageBox doesn't need to process every event as it arrives
-        // It only displays the currently focused event
-        // So this can be a no-op
-        self.events_len = _context.all_events.len();
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
+        if let Some(info) = event.enriched.as_deref() {
+            for &target in &info.feedback_indices {
+                self.feedback_sources.entry(target).or_default().push(index);
+            }
+        }
+        self.events_len = context.all_events.len();
     }
 
-    fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
+    fn on_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // When user navigates to an event, update the displayed message
+        if self.current_index != index {
+            self.raw_only_show_full = None;
+        }
         self.current_index = index;
         self.current_trace = Some(event.clone());
-        self.events_len = _context.all_events.len();
+        self.events_len = context.all_events.len();
+        self.relation_labels.clear();
+        if event.enriched.is_some() {
+            let empty: &[usize] = &[];
+            let parents = event.relation.get_parent_indices().map_or(empty, Vec::as_slice);
+            let children = event.relation.get_child_indices().map_or(empty, Vec::as_slice);
+            let feedback = event
+                .enriched
+                .as_deref()
+                .map_or(empty, |info| info.feedback_indices.as_slice());
+            let reverse_feedback = self.feedback_sources.get(&index).map_or(empty, Vec::as_slice);
+            for linked in parents.iter().chain(children).chain(feedback).chain(reverse_feedback) {
+                self.relation_labels
+                    .entry(*linked)
+                    .or_insert_with(|| relation_label(*linked, context.all_events));
+            }
+        }
 
         // Reset AI state when navigating to a different trace
         #[cfg(feature = "ai")]
@@ -382,6 +574,9 @@ impl EventSubscriber for MessageBox {
         self.events_len = 0;
         self.current_index = 0;
         self.save_text.clear();
+        self.feedback_sources.clear();
+        self.relation_labels.clear();
+        self.raw_only_show_full = None;
         #[cfg(feature = "ai")]
         {
             self.ai_status = AIExplainStatus::Idle;
@@ -400,5 +595,49 @@ impl EventSubscriber for MessageBox {
     /// in the central view via `show_inline`, so there is no window to show.
     fn show_window(&mut self, _ctx: &egui::Context, _open: &mut bool) -> Result<(), TramexError> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panels::enriched_test_utils::{enrich, phy, trace};
+    use tramex_tools::interface::layer::Layer;
+    use tramex_tools::interface::parser::parser_phy::{PHYChannelData, PHYChannelType};
+    use tramex_tools::interface::parser::parser_rrc::RRCInfos;
+    use tramex_tools::interface::types::{Direction, SourceLog};
+
+    #[test]
+    fn relation_labels_include_source_layer_message_and_radio_position() {
+        let mut rrc = trace(
+            Layer::RRC,
+            AdditionalInfos::RRCInfos(RRCInfos {
+                direction: Direction::DL,
+                canal: "DCCH".to_owned(),
+                canal_msg: "RRC setup".to_owned(),
+            }),
+        );
+        rrc.relation.add_parent(0);
+        let events = vec![
+            enrich(
+                phy(
+                    PHYChannelType::PDSCH,
+                    Direction::DL,
+                    208,
+                    1,
+                    PHYChannelData::Pdsch {
+                        retx: None,
+                        rv_idx: None,
+                    },
+                ),
+                SourceLog::ENB,
+                None,
+            ),
+            enrich(rrc, SourceLog::UE, None),
+        ];
+
+        assert_eq!(relation_label(0, &events), " [GNB PHY] PDSCH 208:1");
+        assert_eq!(relation_label(1, &events), " [UE RRC] RRC setup 208:1");
+        assert_eq!(relation_label(2, &events), "");
     }
 }

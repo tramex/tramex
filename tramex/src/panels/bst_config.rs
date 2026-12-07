@@ -722,6 +722,10 @@ impl EventSubscriber for BstConfig {
     fn on_event_added(&mut self, event: &Trace, _index: usize, context: &EventContext) {
         // Update cached metadata
         self.metadata = context.metadata.clone();
+        if !event.is_backbone() {
+            // Only BST events should be processed
+            return;
+        }
         // Update RRC fields
         self.update_fields(event);
         // Parse NAS messages for NSSAI
@@ -735,6 +739,10 @@ impl EventSubscriber for BstConfig {
     fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
         // When user navigates to an event, extract fields from it
         self.current_index = index;
+        if !event.is_backbone() {
+            // Only BST events should be processed
+            return;
+        }
         self.update_fields(event);
         // Parse NAS messages for NSSAI
         if event.layer == Layer::NAS

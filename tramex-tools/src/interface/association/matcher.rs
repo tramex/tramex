@@ -30,6 +30,10 @@ impl TraceMatcher {
             None => return AssociationStatus::NotFound,
         };
 
+        if source.enriched.is_some() {
+            return AssociationStatus::NotApplicable;
+        }
+
         // Check if this trace's layer matches the expected source layer
         if !rule.applies_to(source) {
             return AssociationStatus::NotApplicable;
@@ -105,7 +109,7 @@ impl TraceMatcher {
             *steps += 1;
             let candidate = &events[idx];
 
-            if candidate.layer == target_layer && rule.matches(source, candidate) {
+            if candidate.enriched.is_none() && candidate.layer == target_layer && rule.matches(source, candidate) {
                 return Some(idx);
             }
         }
@@ -125,7 +129,7 @@ impl TraceMatcher {
         let end = index.saturating_add(window_size).saturating_add(1).min(events.len());
         for (idx, candidate) in events.iter().enumerate().take(end).skip(index + 1) {
             *steps += 1;
-            if candidate.layer == target_layer && rule.matches(source, candidate) {
+            if candidate.enriched.is_none() && candidate.layer == target_layer && rule.matches(source, candidate) {
                 return Some(idx);
             }
         }

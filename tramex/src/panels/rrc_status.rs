@@ -466,7 +466,9 @@ impl EventSubscriber for RRCStatusPanel {
         }
     }
     fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
-        self.process_rrc_event(event, index, self.technology);
+        if event.is_backbone() {
+            self.process_rrc_event(event, index, self.technology);
+        }
 
         // Keep the displayed state in sync with whatever event is currently focused.
         // Without this, loading a batch of events would silently advance the display to
@@ -475,7 +477,7 @@ impl EventSubscriber for RRCStatusPanel {
         // newly added event could actually affect what's shown at `current_index`
         // (i.e. it's at or before it); events added beyond it can't change the answer.
         if index <= self.current_index {
-            let focused = context.all_events.get(self.current_index);
+            let focused = context.all_events.get(self.current_index).filter(|event| event.is_backbone());
             self.refresh_display(self.current_index, focused);
         }
     }
@@ -483,7 +485,7 @@ impl EventSubscriber for RRCStatusPanel {
     fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
         // When user navigates, restore state at that point in time
         self.current_index = index;
-        self.refresh_display(index, Some(event));
+        self.refresh_display(index, event.is_backbone().then_some(event));
     }
 
     fn on_events_cleared(&mut self) {
@@ -593,6 +595,7 @@ mod tests {
             text,
             binary: None,
             relation: TraceRelation::default(),
+            enriched: None,
         }
     }
 

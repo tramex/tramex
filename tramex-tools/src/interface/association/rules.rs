@@ -541,6 +541,43 @@ impl ToPhyRule {
             search_window: ASSOCIATION_SEARCH_WINDOW_PHY,
         }
     }
+
+    /// Check whether a PHY candidate can carry the higher-layer trace, ignoring receiver CRC delivery verdicts.
+    pub fn matches_carrier(trace: &Trace, candidate: &Trace) -> bool {
+        let AdditionalInfos::PHYInfos(phy) = &candidate.additional_infos else {
+            return false;
+        };
+
+        // The PHY trace must have the air-interface direction matching the source trace.
+        let expected_direction = match trace.direction {
+            Direction::UL | Direction::TO => Direction::UL,
+            Direction::DL | Direction::FROM => Direction::DL,
+            Direction::NA => return false,
+        };
+        if phy.direction != expected_direction {
+            return false;
+        }
+
+        // UE id is a weak filter: only reject when both traces carry a UE id and they differ.
+        if let (Some(trace_ue), Some(candidate_ue)) = (trace.ue_id, candidate.ue_id)
+            && trace_ue != candidate_ue
+        {
+            return false;
+        }
+
+        // RRC broadcast (SIBs on BCCH; MIB already excluded by applies_to) is carried by
+        // a harq=si PDSCH.
+        if let AdditionalInfos::RRCInfos(rrc) = &trace.additional_infos
+            && rrc.canal.starts_with("BCCH")
+        {
+            return phy.channel_type == PHYChannelType::PDSCH && phy.harq_si;
+        }
+
+        match expected_direction {
+            Direction::UL => phy.channel_type == PHYChannelType::PUSCH,
+            _ => phy.channel_type == PHYChannelType::PDSCH,
+        }
+    }
 }
 
 impl AssociationRule for ToPhyRule {
@@ -577,43 +614,7 @@ impl AssociationRule for ToPhyRule {
     }
 
     fn matches(&self, trace: &Trace, candidate: &Trace) -> bool {
-        let AdditionalInfos::PHYInfos(phy) = &candidate.additional_infos else {
-            return false;
-        };
-
-        // The PHY trace must have the air-interface direction matching the source trace.
-        let expected_direction = match trace.direction {
-            Direction::UL | Direction::TO => Direction::UL,
-            Direction::DL | Direction::FROM => Direction::DL,
-            Direction::NA => return false,
-        };
-        if phy.direction != expected_direction {
-            return false;
-        }
-
-        // UE id is a weak filter: only reject when both traces carry a UE id and they differ.
-        if let (Some(trace_ue), Some(candidate_ue)) = (trace.ue_id, candidate.ue_id)
-            && trace_ue != candidate_ue
-        {
-            return false;
-        }
-
-        // RRC broadcast (SIBs on BCCH; MIB already excluded by applies_to) is carried by
-        // a harq=si PDSCH.
-        if let AdditionalInfos::RRCInfos(rrc) = &trace.additional_infos
-            && rrc.canal.starts_with("BCCH")
-        {
-            return phy.channel_type == PHYChannelType::PDSCH && phy.harq_si;
-        }
-
-        match expected_direction {
-            // UL: accept only a PUSCH with a passing CRC (failed decodes carry nothing).
-            Direction::UL => {
-                phy.channel_type == PHYChannelType::PUSCH
-                    && !matches!(phy.channel_data, PHYChannelData::Pusch { crc: Some(false), .. })
-            }
-            // DL: accept only a PDSCH (PDCCH/PUCCH/PRACH never carry higher-layer data).
-            _ => phy.channel_type == PHYChannelType::PDSCH,
-        }
+        Self::matches_carrier(trace, candidate)
+            && !matches!(&candidate.additional_infos, AdditionalInfos::PHYInfos(phy) if matches!(phy.channel_data, PHYChannelData::Pusch { crc: Some(false), .. }))
     }
 }

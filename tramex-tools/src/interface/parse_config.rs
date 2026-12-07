@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::interface::types::SourceLog;
+use crate::interface::{interface_file::enriched::EnrichedInputs, types::SourceLog};
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 /// Technology enum
@@ -67,6 +67,9 @@ pub struct FileMetadata {
 
     /// Node that produced the logs (perspective for association search)
     pub source: Option<SourceLog>,
+
+    /// Input lineage for an enriched merged log
+    pub enriched: Option<EnrichedInputs>,
 }
 
 impl FileMetadata {

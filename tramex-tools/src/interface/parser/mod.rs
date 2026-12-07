@@ -227,6 +227,7 @@ pub fn build_trace(header: &ParsedHeader, additional_infos: AdditionalInfos, dat
         text: Some(data_lines.to_vec()),
         binary,
         relation: TraceRelation::default(),
+        enriched: None,
     }
 }
 
