@@ -40,6 +40,8 @@ struct MessageArrow {
     to: Hardware,
     /// Layer type
     layer: Layer,
+    /// Capture observer, distinct from the sender of the message.
+    observer: Option<SourceLog>,
     /// Message description
     message: String,
     /// Frame:slot of the PHY trace carrying this message, if associated
@@ -47,6 +49,10 @@ struct MessageArrow {
 }
 
 impl MessageArrow {
+    fn label(&self) -> String {
+        super::chronograph_label(self.observer, &self.layer, &self.message, self.frame_slot.as_deref())
+    }
+
     /// Determine arrow direction based on layer and direction
     fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
         let direction = trace.additional_infos.get_direction()?;
@@ -102,18 +108,12 @@ impl MessageArrow {
             _ => return None, // Other layers are ignored
         };
 
-        let mut message = message;
-        if let Some(info) = trace.enriched.as_ref() {
-            message = format!(
-                "[{}] {message}",
-                tramex_tools::interface::interface_file::enriched::source_label(info.prefix.source)
-            );
-        }
         Some(MessageArrow {
             trace_index: index,
             from,
             to,
             layer: trace.layer.clone(),
+            observer: trace.enriched.as_ref().map(|info| info.prefix.source),
             message,
             frame_slot: crate::panels::phy_frame_slot(trace, events),
         })
@@ -412,6 +412,11 @@ impl Chronograph {
                 if row_response.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
+                if arrow.observer.is_some()
+                    && let Some(slot) = &arrow.frame_slot
+                {
+                    row_response.on_hover_text(format!("PHY frame:slot {slot}"));
+                }
 
                 // Determine arrow color and thickness
                 // Current: bright blue, Related (parent/child): lighter blue, Others: theme-aware
@@ -446,10 +451,7 @@ impl Chronograph {
                 ));
 
                 // Draw message text on top of arrow
-                let text = match &arrow.frame_slot {
-                    Some(fs) => format!("{} {:?} - {}", fs, arrow.layer, arrow.message),
-                    None => format!("{:?} - {}", arrow.layer, arrow.message),
-                };
+                let text = arrow.label();
                 let text_pos = Pos2::new((from_x + to_x) / 2.0, y - 10.0);
                 painter.text(
                     text_pos,
@@ -638,11 +640,12 @@ mod enriched_tests {
     }
 
     #[test]
-    fn enriched_ngap_uses_observer_direction_and_gtpu_is_user_plane() {
+    fn enriched_ngap_uses_observer_direction_and_gtpu_shows_source() {
         let events = Vec::new();
         let arrow = MessageArrow::from_trace(&ngap(Direction::FROM, SourceLog::MME), 7, &events).unwrap();
         assert_eq!((arrow.from, arrow.to), (Hardware::BST, Hardware::CN));
         assert_eq!(arrow.trace_index, 7);
+        assert_eq!(arrow.label(), "[MME] NGAP - Initial UE message");
         let arrow = MessageArrow::from_trace(&ngap(Direction::TO, SourceLog::MME), 8, &events).unwrap();
         assert_eq!((arrow.from, arrow.to), (Hardware::CN, Hardware::BST));
 
@@ -669,7 +672,7 @@ mod enriched_tests {
         };
         assert!(MessageArrow::from_trace(&gtpu(SourceLog::MME), 0, &events).is_none());
         let arrow = MessageArrow::from_trace(&gtpu(SourceLog::ENB), 3, &events).unwrap();
-        assert_eq!(arrow.message, "[GNB] G-PDU");
+        assert_eq!(arrow.label(), "[GNB] GTPU - G-PDU");
     }
 
     #[test]
@@ -696,6 +699,7 @@ mod enriched_tests {
         let events = vec![phy, rrc];
         let arrow = MessageArrow::from_trace(&events[1], 1, &events).unwrap();
         assert_eq!(arrow.frame_slot.as_deref(), Some("20:3"));
+        assert_eq!(arrow.label(), "20:3 RRC - RRC setup");
         assert_eq!(arrow.trace_index, 1);
     }
 }

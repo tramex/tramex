@@ -17,6 +17,7 @@ pub mod trame_manager;
 
 use eframe::egui;
 use tramex_tools::data::{AdditionalInfos, Trace};
+use tramex_tools::interface::interface_file::enriched::source_label;
 use tramex_tools::interface::layer::Layer;
 use tramex_tools::interface::parser::parser_phy::{PHYChannelType, PHYInfos};
 use tramex_tools::interface::types::{Direction, SourceLog};
@@ -31,6 +32,15 @@ pub trait PanelView {
 /// trace index (e.g. clicking an arrow in the HARQ panel). `FrontEnd` polls this
 /// value after showing panel windows and forwards it to `Application::navigate_to`.
 pub const NAVIGATE_REQUEST_ID: &str = "tramex_panel_navigate_request";
+
+/// Format a chronograph arrow using its capture observer, when available.
+fn chronograph_label(observer: Option<SourceLog>, layer: &Layer, message: &str, frame_slot: Option<&str>) -> String {
+    match (observer, frame_slot) {
+        (Some(source), _) => format!("[{}] {layer:?} - {message}", source_label(source)),
+        (None, Some(slot)) => format!("{slot} {layer:?} - {message}"),
+        (None, None) => format!("{layer:?} - {message}"),
+    }
+}
 
 /// Filter out indices of PHY traces from a relation index list.
 /// PHY traces carry higher-layer traces but are not drawn as arrows in the chronographs.

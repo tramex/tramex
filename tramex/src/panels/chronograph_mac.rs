@@ -38,6 +38,8 @@ struct MessageArrow {
     to: Hardware,
     /// Layer type
     layer: Layer,
+    /// Capture observer, distinct from the sender of the message.
+    observer: Option<SourceLog>,
     /// Full message content (direction + raw data)
     message: String,
     /// Channels (SRB/DRB) carried by this trace
@@ -47,6 +49,10 @@ struct MessageArrow {
 }
 
 impl MessageArrow {
+    fn label(&self) -> String {
+        super::chronograph_label(self.observer, &self.layer, &self.message, self.frame_slot.as_deref())
+    }
+
     /// Determine arrow direction based on layer and direction
     fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
         // Only handle MAC, RLC, and PDCP layers
@@ -73,19 +79,14 @@ impl MessageArrow {
         };
 
         // Extract the full message from raw text (everything after direction)
-        let mut message = Self::extract_message_from_text(trace, &direction);
-        if let Some(info) = trace.enriched.as_ref() {
-            message = format!(
-                "[{}] {message}",
-                tramex_tools::interface::interface_file::enriched::source_label(info.prefix.source)
-            );
-        }
+        let message = Self::extract_message_from_text(trace, &direction);
 
         Some(MessageArrow {
             trace_index: index,
             from,
             to,
             layer,
+            observer: trace.enriched.as_ref().map(|info| info.prefix.source),
             message,
             channels: Self::extract_channels(trace),
             frame_slot: crate::panels::phy_frame_slot(trace, events),
@@ -559,11 +560,7 @@ impl ChronographMac {
                 ));
 
                 // Draw message text on top of arrow
-                // Format: "frame:slot LAYER - message" (frame:slot only when the PHY carrier is known)
-                let text = match &arrow.frame_slot {
-                    Some(fs) => format!("{} {:?} - {}", fs, arrow.layer, arrow.message),
-                    None => format!("{:?} - {}", arrow.layer, arrow.message),
-                };
+                let text = arrow.label();
                 let text_pos = Pos2::new((from_x + to_x) / 2.0, y - 10.0);
 
                 // Truncate text if too long
@@ -598,8 +595,12 @@ impl ChronographMac {
                 )
                 .at_pointer()
                 .show(|ui| {
-                    ui.label(egui::RichText::new(format!("{:?}", arrow.layer)).strong());
-                    ui.label(&arrow.message);
+                    ui.label(super::chronograph_label(arrow.observer, &arrow.layer, &arrow.message, None));
+                    if arrow.observer.is_some()
+                        && let Some(slot) = &arrow.frame_slot
+                    {
+                        ui.label(format!("PHY frame:slot {slot}"));
+                    }
                     ui.label(egui::RichText::new("Click to navigate").small().weak());
                 });
 
