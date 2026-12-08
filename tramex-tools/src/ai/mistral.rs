@@ -121,7 +121,11 @@ impl AIConnector for MistralConnector {
                 }
             ],
             "temperature": 0.3,
-            "max_tokens": 1024
+            "max_tokens": 4096,
+            "metadata": {
+                "client_name": "vibe_programmatic",
+                "call_source": "vibe_code"
+            }
         });
 
         let body_str = serde_json::to_string(&body)
@@ -148,6 +152,7 @@ impl AIConnector for MistralConnector {
                 .and_then(|m| m.as_str())
                 .or_else(|| error.as_str())
                 .unwrap_or("Unknown API error");
+            log::error!("Mistral API error: {msg}");
             return Err(TramexError::new(format!("Mistral API error: {msg}"), ErrorCode::RequestError));
         }
 
@@ -157,31 +162,53 @@ impl AIConnector for MistralConnector {
             .and_then(|m| m.as_str())
             .or_else(|| json.get("detail").and_then(|d| d.as_str()))
         {
+            log::error!("Mistral API error: {msg}");
             return Err(TramexError::new(format!("Mistral API error: {msg}"), ErrorCode::RequestError));
         }
 
-        // Extract the assistant's message content
-        json.get("choices")
+        // Extract the assistant's message content. Reasoning models (e.g. Large)
+        // return an array of typed parts ("thinking", "text"); others return a string.
+        let unexpected = || {
+            TramexError::new(
+                "Unexpected response format from Mistral API".to_string(),
+                ErrorCode::RequestError,
+            )
+        };
+        let content = json
+            .get("choices")
             .and_then(|c| c.get(0))
             .and_then(|c| c.get("message"))
             .and_then(|m| m.get("content"))
-            .and_then(|c| c.as_str())
-            .map(|s| s.to_string())
-            .ok_or_else(|| {
-                TramexError::new(
-                    "Unexpected response format from Mistral API".to_string(),
-                    ErrorCode::RequestError,
-                )
-            })
+            .ok_or_else(unexpected)?;
+
+        if let Some(s) = content.as_str() {
+            return Ok(s.to_string());
+        }
+
+        let text = content
+            .as_array()
+            .ok_or_else(unexpected)?
+            .iter()
+            .filter(|p| p.get("type").and_then(|t| t.as_str()) == Some("text"))
+            .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if text.is_empty() { 
+            log::error!("Mistral API error: {json}");
+            Err(unexpected()) 
+        } else { 
+            Ok(text) 
+        }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ai"))]
 mod tests {
     #![allow(clippy::missing_panics_doc)]
     use super::*;
 
     #[test]
+    #[cfg(feature = "ai")]
     fn parse_successful_response() {
         let connector = MistralConnector::new();
         let body = r#"{"choices":[{"message":{"content":"Hello"}}]}"#;
@@ -189,6 +216,15 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "ai")]
+    fn parse_response_with_thinking_parts() {
+        let connector = MistralConnector::new();
+        let body = r#"{"choices":[{"message":{"content":[{"closed":true,"thinking":[{"text":"reasoning...","type":"text"}],"type":"thinking"},{"text":"**Message Overview**","type":"text"}]}}]}"#;
+        assert_eq!(connector.parse_response(body).unwrap(), "**Message Overview**");
+    }
+
+    #[test]
+    #[cfg(feature = "ai")]
     fn parse_error_with_nested_message() {
         let connector = MistralConnector::new();
         let body = r#"{"error":{"message":"Invalid API key","type":"unauthorized"}}"#;
@@ -197,6 +233,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "ai")]
     fn parse_error_with_top_level_message() {
         let connector = MistralConnector::new();
         let body = r#"{"message":"Unauthorized","request_id":"abc"}"#;

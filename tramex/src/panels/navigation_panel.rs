@@ -133,7 +133,11 @@ impl NavigationPanel {
 
             ui.separator();
 
-            let current_display = if state.event_count == 0 { 0 } else { state.current_index + 1 };
+            let current_display = if state.event_count == 0 {
+                "--".to_string()
+            } else {
+                state.current_index.to_string()
+            };
             let max_event = state.total_count.unwrap_or(state.event_count);
 
             ui.label("Event");

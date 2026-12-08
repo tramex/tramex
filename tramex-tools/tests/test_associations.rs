@@ -13,7 +13,7 @@ fn get_path(p: &str) -> String {
     Path::new(filename).parent().unwrap().join(p).to_string_lossy().to_string()
 }
 
-const NB_EVENTS: usize = 22;
+const NB_EVENTS: usize = 26;
 #[test]
 fn test_nas_rrc_associations() {
     // Read and parse the log file like other tests
@@ -104,13 +104,33 @@ fn test_nas_rrc_associations() {
         data.events[19].relation.get_child_indices() == Some(&vec![18]),
         "Child index of trace 19 should be 18"
     );
+    // RRC reconfiguration with a dedicatedNAS-MessageList carrying two NAS messages
     assert!(
-        data.events[20].relation.get_child_indices() == Some(&vec![21]),
-        "Child index of trace 20 should be 21"
+        data.events[20].relation.get_child_indices() == Some(&vec![21, 22]),
+        "Child indices of trace 20 should be 21 and 22"
     );
     assert!(
         data.events[21].relation.get_parent_indices() == Some(&vec![20]),
         "Parent index of trace 21 should be 20"
+    );
+    assert!(
+        data.events[22].relation.get_parent_indices() == Some(&vec![20]),
+        "Parent index of trace 22 should be 20"
+    );
+
+    // RRC setup complete carrying an integrity-protected Registration request (24)
+    // whose NAS message container holds the plain Registration request (25)
+    assert!(
+        data.events[23].relation.get_child_indices() == Some(&vec![24, 25]),
+        "Child indices of trace 23 should be 24 and 25"
+    );
+    assert!(
+        data.events[24].relation.get_parent_indices() == Some(&vec![23]),
+        "Parent index of trace 24 should be 23"
+    );
+    assert!(
+        data.events[25].relation.get_parent_indices() == Some(&vec![23]),
+        "Parent index of trace 25 should be 23"
     );
 }
 
@@ -230,10 +250,7 @@ fn test_ue_phy_associations() {
     assert!(parse_errors.is_empty(), "Parse errors: {:?}", parse_errors);
 
     // The log is a UE export: search directions must follow the UE perspective
-    assert_eq!(
-        data.metadata.source,
-        Some(tramex_tools::interface::types::SourceLog::UE)
-    );
+    assert_eq!(data.metadata.source, Some(tramex_tools::interface::types::SourceLog::UE));
     let mut rules = AssociationRules::new();
     rules.set_perspective(data.metadata.source.unwrap_or_default());
     data.compute_all_associations(&rules);

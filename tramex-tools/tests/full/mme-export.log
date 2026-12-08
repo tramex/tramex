@@ -1,0 +1,3093 @@
+# Logs exported on Thu Dec 03 2026 10:35:58 GMT+0100 (heure normale d’Europe centrale) from GUI version 2026-06-12
+# ltemme version 2026-06-12, gcc 15.2.0, glibc 2.17, sse4, Linux x86_64 6.8.0-151-generic
+# Licensed to 'Télécom ParisTech ' [8a6a4cbd5be14f9b18453920b31dbc669779fc827a1d128fca]
+# Log file format:
+# time layer dir [enb_id|mme_ue_id] message
+# CFG=eJzVWG1v27YW/iucYiBtIFmWY6uJcjMgaFaguFsbdC32Ic40WqJk3kqkSspOfDP/951DSbb8mmbbvdscIKbI5xye14eUHyOZhzSOVWDdBsFdcN7r9Sw7KsKIyzKURRmUasrsOBIq1NOikKqeYTlTKRPRPBTTfMxUmHFdBrePES1ZKtU86D14iR3zlJc6sM49z1rYexY9r28t7mxW6HCY6pCLkql7qT5zkQbWPS8noej7lp3wpGRMhGNGFVM6SGimmZ2WRW2/13/V7XW9roce8Fw3Fo25iNcgvW6/AqxPemgETs9kbclpWhSVt2vTYsc8GF/NZDINE54xQXMWWG6ZF26esy5MW2YNQsqlAK9plnUzNmPZJVNKKhufc/oQav5fdtmzBdX1cszG09Q8L5c9W3u0WFs3Ey2ASDcAZqIFUA9ry/DYlh6uyw7bi9G6ZLQmCRFpr1o2eB9GMmaBZ4apktMi5HFw2n/ln6NbUGrFBAqIZqkMC8WS4PbOzGMhpO3pvu3BCiuxOMIqwFc5VVzLpCTvqnlrCdATKNZNmGUXsWgqg0YR0zosJOxUA2OW0GkGsFg09XHWNX+WzRQdaxADY0KWmzyGES3omGe8nAeWnkAOQwF9UyqepuBSCwkbt8Rm00yguloSZZplOs4YgrlUsBaaWAbe0P4S8eAcKjThSpchX1b9eb/r+WfdvinqahZch14J+nZG90CHgyoQ5bwAp3kxG2B77oiHaUaI6D8vIKdfH5DTZwRElML5mwfF6yGR1Z5HUiQ8bSfy6/Ke65Z3tyv3rH6v5wWDM79X/QvO4GPd/Q3cHu6vhQHWQrM28w2d8Ieg9sU/C07h2Au8IPjaihlUFVMv7tWYwAeVwnGqo6SJ5UqJt4xn24a7jRTN/D1J0vK5SWoO7foM/wtz9lTKhk+lbPDMlA2fTNng6ZQN11M2OJQymMtyEVgA7oEU+BvGGm5WOS0KvNrcPuIjXIX6rGpbSPL6jI/xUQ/B9hWmvuV8kTp4pNOYy+CxVjHjMauf+ovFwi6nItSshDNXR4rDfc6KaUkD++gbF7S6Y6onI8ETLKjLkdXxRhbBzxF5i4SR0IgRXAOMiNkDQvo1BDD1mUvMGnlxc/2uGr4cCVoIBJ82YIRfmRImpoRrrRgyxA2WuCOCAbTxv0+kIqycGOIaCbST3BJAoxQIXMIYwTC8IxcEgAJRqIUnGC7UPITVtjc4D1ZUMHzwEOXj/kfkDRYceXuzjeoj6lWF+p7uAOVUf0bMmfHkiPwAz401RyyaSDD25OSEvDaEPFVQAqBjNiBQOeS4A/E6JlKQzmOVjIVNOpUTbgdVj6ylMgJdKe8JFhEq+fSdRkENQgQyUIHMhse9Y/ItcQslI1fPtQtRdDFeLh4KbqfayEViKcpQsZgrFpW6CSCE2knA6KfkNYPiXEm3c9Gk/hnWbGgzKhK+8r0JHyO8SWljcHXUrSJoRhjBhdt5xBguyLQg5cOXKZsyuKET6KHesmCK8rLzgld0pYlzT4bE+ZH8SlLFCuLcQCBGI+eKvH138+kjgSFvbQSP/yFXr19/d/NxZL1sBRDqAVTWpbozNBs7vq03WFO/Ur4VDqggn3ANJXFP55rAawcoiwmFVyVlGqmdzXhXNv21+B9In7czfevibsw1WmAYtm0ty3b3rr+jd7Os6dslH/gk4+IzyWREs+3e7LU6eNXoRmx3t9d9bI6XClcdBhvtflbB8MjYRjX9fv68fvcP9LvxZbPdD/XOk8H/w1zh/0Gu8P9Urjisbas5ruJ4b93ILA6h0H7hhZkn8LZ4T2I2I7Vy6HwNjeSwY+3+3D3hYIEPff7i9mdydzIavRyN3O5Jxx2NPPeivIiPf1nv+ko9OPjN/s7fJqxql5hlMFdpWLj+YOXYQTFwA+YqkQNEV4UlzeR4MyRPaDbV2abSdY3wXl8yksCJDSVXdwprNAOD+jVipcxbKTOBb3bdpGT//8/J/u8k5Z00t7zBbFPdPqJoRPaRRfs2cDMtV2ehScueZLYzdl1RhWGkNgv8DpJvVH6UZKx4nDL0kJS0aFmFv+IRKlZ+RVTFNpmKSOY5g9sgiuCvRGTMkK+W7CViEk2oAKWQ8gxV/auYzDXHfq6s+ZaM52Qup2pdeWvz6qZpFEIhGkLAIhyrHsEs1VZvIODObKoSUU1M1xa37YBSxlMXJHbAG1ppg/bUS23PdrWMmwvt4eLZUzNkxmmToc5YrUrogJmI24tZhmWsojKrGNQI7Dvukx0+Lc/k4VfdwP09N/AK9vr9DwCCinJ4Agy4vNOsivRNNsUXHtOxQFVQW1xAqYB1psVB+8h6/+ljM3zz/sNPVx+uYXxBYrliCJTlKLd1ZfwenTZqQciZEUcQx4HQMaf6nVwDfZU0akgMwGA0QH8l9P4zOYZ3cXw56ngXi+OXG5vWnFjvdt3eCDmtKQv8xFLUBb0aGZpeMmvb5itS+2kYrs6ukwNMmdZznFiXTjU2lxTPMV99JMHrD+9vENx0suM0o8a3PXuuOPV/sGPjMnBCKWVGnH/jsEdSJpjikQM3BsZnzJFJkkkaE/jeJ5JRlbLdAhXpW/biN8fSPT8=
+# Metadata:{"model":"MME","version":"2026-06-12","cells":{},"info":"137.194.194.35:9000","src":"mme"}
+10:34:51.075 [NGAP] FROM - 019f 127.0.1.1:38321 Initial UE message
+        initiatingMessage: {
+          procedureCode id-InitialUEMessage,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E0111A96970837E004109000BF200F11080010149EC5AE42E02E0E071002B7E004109000BF200F11080010149EC5AE410030400102E02E0E02F0201015200F110000064180101530101'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality reject,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              },
+              {
+                id id-RRCEstablishmentCause,
+                criticality ignore,
+                value mo-Signalling
+              },
+              {
+                id id-UEContextRequest,
+                criticality ignore,
+                value requested
+              }
+            }
+          }
+        }
+
+10:34:51.075 [NAS] UL 01dd 5GMM: Registration request
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x1 (Integrity protected)
+        Auth code = 0x11a96970
+        Sequence number = 0x83
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x41 (Registration request)
+        5GS registration type:
+          Follow-on request bit = 1
+          Value = 1 (initial registration)
+        ngKSI:
+          TSC = 0
+          NAS key set identifier = 0
+        5GS mobile identity:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x49ec5ae4
+        UE security capability:
+          0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+          0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+        NAS message container:
+          Protocol discriminator = 0x7e (5GS Mobility Management)
+          Security header = 0x0 (Plain 5GS NAS message, not security protected)
+          Message type = 0x41 (Registration request)
+          5GS registration type:
+            Follow-on request bit = 1
+            Value = 1 (initial registration)
+          ngKSI:
+            TSC = 0
+            NAS key set identifier = 0
+          5GS mobile identity:
+            5G-GUTI
+              MCC = 001
+              MNC = 01 
+              AMF Region ID = 128
+              AMF Set ID = 4
+              AMF Pointer = 1
+              5G-TMSI = 0x49ec5ae4
+          5GMM capability:
+            0x04 (SGC=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=0, LPP=1, HO attach=0, S1 mode=0)
+            0x00 (RACS=0, NSSAA=0, 5G-LCS=0, V2XCNPC5=0, V2XCEPC5=0, V2X=0, 5G-UP CIoT=0, 5GSRVCC=0)
+            0x10 (5G ProSe-l2relay=0, 5G ProSe-dc=0, 5G ProSe-dd=0, ER-NSSAI=1, 5G-EHC-CP CIoT=0, multipleUP=0, WUSA=0, CAG=0)
+          UE security capability:
+            0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+            0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+          Requested NSSAI:
+            S-NSSAI
+              Length of S-NSSAI contents = 1 (SST)
+              SST = 0x01
+          Last visited registered TAI:
+            MCC = 001
+            MNC = 01 
+            TAC = 0x000064
+          UE's usage setting = 0x01 (Data centric)
+          5GS update type = 0x01 (EPS-PNB-CIoT=no additional information, 5GS-PNB-CIoT=no additional information, NG-RAN-RCU=0, SMS requested=1)
+10:34:51.075 [NAS] -  01dd 5GS encryption caps=0xe0 integrity caps=0xe0
+10:34:51.075 [NAS] -  01dd 5GS encryption caps=0xe0 integrity caps=0xe0
+10:34:51.076 [NAS] DL 01dd 5GMM: Registration accept
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x84b06efe
+        Sequence number = 0x59
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x42 (Registration accept)
+        5GS registration result = 0x09 (Disaster roaming registration result=0, Emergency registered=0, NSSAA to be performed=0, SMS allowed=1, 3GPP access)
+        5G-GUTI:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x633801a1
+        TAI list:
+          Partial tracking area identity list 1
+            Type of list = 0 (list of TACs belonging to one PLMN or SNPN, with non-consecutive TAC values)
+            Number of elements = 1
+            MCC = 001
+            MNC = 01 
+            TAC = 0x000064
+        Allowed NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        Configured NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        5GS network feature support:
+          0x03 (MPSI=0, IWK N26=0, EMF=not supported, EMC=not supported, IMS-VoPS-N3GPP=1, IMS-VoPS-3GPP=1)
+          0x00 (5G-UP CIoT=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=both CE mode A and CE mode B are not restricted, MCSI=0, EMCN3=0)
+        T3512 value:
+          Value = 30
+          Unit = 5 (1 minute)
+        Emergency number list:
+          Length = 8
+          Data = 03 1f 19 f1 03 1f 11 f2
+10:34:51.076 [NGAP] TO 01dd 019f 127.0.1.1:38321 Initial context setup request
+        initiatingMessage: {
+          procedureCode id-InitialContextSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-GUAMI,
+                criticality reject,
+                value {
+                  pLMNIdentity '00F110'H,
+                  aMFRegionID '80'H,
+                  aMFSetID '0000000100'B,
+                  aMFPointer '000001'B
+                }
+              },
+              {
+                id id-AllowedNSSAI,
+                criticality reject,
+                value {
+                  {
+                    s-NSSAI {
+                      sST '01'H
+                    }
+                  }
+                }
+              },
+              {
+                id id-UESecurityCapabilities,
+                criticality reject,
+                value {
+                  nRencryptionAlgorithms 'C000'H,
+                  nRintegrityProtectionAlgorithms 'C000'H,
+                  eUTRAencryptionAlgorithms '0000'H,
+                  eUTRAintegrityProtectionAlgorithms '0000'H
+                }
+              },
+              {
+                id id-SecurityKey,
+                criticality reject,
+                value '34094D2BDD75E9C0C73619FA3009439E800197CCD637A1622FFB5DF8CAFAEF83'H
+              },
+              {
+                id id-MobilityRestrictionList,
+                criticality ignore,
+                value {
+                  servingPLMN '00F110'H
+                }
+              },
+              {
+                id id-MaskedIMEISV,
+                criticality ignore,
+                value '0123456700FFFF01'H
+              },
+              {
+                id id-NAS-PDU,
+                criticality ignore,
+                value '7E0284B06EFE597E0042010977000BF200F110800101633801A154070000F1100000641502010131020101210203005E01BE3408031F19F1031F11F2'H
+              },
+              {
+                id id-RedirectionVoiceFallback,
+                criticality ignore,
+                value possible
+              }
+            }
+          }
+        }
+
+10:34:51.076 [NAS] -  01dd HINTS: imsi=001010123456789 imeisv=0123456700000101 global_ran_node_id=00101.74565 ran_address=127.0.1.1:38321 ran_ue_id=415
+10:34:51.115 [NGAP] FROM 01dd 019f 127.0.1.1:38321 UE radio capability info indication
+        initiatingMessage: {
+          procedureCode id-UERadioCapabilityInfoIndication,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-UERadioCapability,
+                criticality ignore,
+                value '03C0876C1A033A0474E5A02DFBD8386A00002C1262E000307E1A0018DFF800B8004C5C4D90000010A8001AB418000C00F40E3C873E0000417003F8001C00FE0000100389A00000000404D2B0000001C020277C0000000000000C98A0002000012CB28003934146C0000B400F000100000004008010244AA01600'H
+              },
+              {
+                id id-UERadioCapabilityForPaging,
+                criticality ignore,
+                value {
+                  uERadioCapabilityForPagingOfNR {
+                    criticalExtensions c1: ueRadioPagingInformation: {
+                      supportedBandListNRForPaging {
+                        78
+                      },
+                      nonCriticalExtension {
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.135 [NGAP] FROM 01dd 019f 127.0.1.1:38321 Initial context setup response
+        successfulOutcome: {
+          procedureCode id-InitialContextSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 415
+              }
+            }
+          }
+        }
+
+10:34:51.135 [NGAP] FROM 01dd 019f 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E027EB12666847E0043'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.135 [NAS] UL 01dd 5GMM: Registration complete
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x7eb12666
+        Sequence number = 0x84
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x43 (Registration complete)
+10:34:51.135 [IMS] TO 1a NAS register: imsi=001010123456789 imeisv=0123456700000101 flags=0
+10:34:51.135 [NAS] DL 01dd 5GMM: Configuration update command
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x20647a42
+        Sequence number = 0x5a
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x54 (Configuration update command)
+        Full name for network:
+          Length = 16
+          Data = 81 c1 76 58 9e 9e bf cd 74 90 b3 4c bf bf e5 6b
+        Short name for network:
+          Length = 9
+          Data = 81 c1 76 58 9e 9e bf cd 74
+        Local time zone = 0
+        Universal time and local time zone:
+          Data = 62 21 30 90 43 15 00
+        Network daylight saving time:
+          Length = 1
+          Data = 00
+10:34:51.135 [NGAP] TO 01dd 019f 127.0.1.1:38321 Downlink NAS transport
+        initiatingMessage: {
+          procedureCode id-DownlinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E0220647A425A7E0054431081C176589E9EBFCD7490B34CBFBFE56B450981C176589E9EBFCD7446004762213090431500490100'H
+              }
+            }
+          }
+        }
+
+10:34:51.135 [NGAP] FROM 01dd 019f 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E021B5B80DE857E006701002E2E011EC1FFFF93B17B00238080211001000010810600000000830600000000000300000A00001000000D00001100120181'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.135 [NAS] UL 01dd 5GMM: UL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x1b5b80de
+        Sequence number = 0x85
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x67 (UL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 1
+          Procedure transaction identity = 30
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x3 (IPv4v6)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x0003 (DNS Server IPv6 Address Request)
+            Data =
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 1
+        Request type = 0x1 (initial request)
+10:34:51.135 [NAS] UL 01dd 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 1
+        Procedure transaction identity = 30
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x3 (IPv4v6)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x0003 (DNS Server IPv6 Address Request)
+          Data =
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:51.135 [NAS] DL 01dd 5GSM: PDU session establishment accept
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 1
+        Procedure transaction identity = 30
+        Message type = 0xc2 (PDU session establishment accept)
+        Selected PDU session type = 0x1 (IPv4)
+        Selected SSC mode = 0x1 (1)
+        Authorized QoS rules:
+          QoS rule 1:
+            QoS rule identifier = 1
+            Rule operation code = 1 (create new QoS rule)
+            DQR = 1 (the QoS rule is the default QoS rule)
+            Number of packet filters = 1
+            Packet filter identifier = 0
+              Packet filter direction = 3 (bidirectional)
+              Match-all
+            QoS rule precedence = 255
+            QFI = 1
+        Session AMBR:
+          Session-AMBR for downlink = 10000 Mbps
+          Session-AMBR for uplink = 3000000 kbps
+        5GSM cause = 0x32 (PDU session type IPv4 only allowed)
+        PDU address:
+          SI6LLA = 0
+          PDU session type = 1 (IPv4)
+          IPv4 = 192.168.2.2
+        S-NSSAI:
+          Length of S-NSSAI contents = 1 (SST)
+          SST = 0x01
+        Always-on PDU session indication = 1
+        Authorized QoS flow descriptions:
+          QoS flow description 1:
+            QFI = 1
+            Operation code = 1 (create new QoS flow description)
+            E = 1 (parameters list is included)
+            Number of parameters = 1
+            5QI = 9
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 03 00 00 0a 81 06 08 08 08 08
+          Protocol ID = 0x000d (DNS Server IPv4 Address)
+          Data = 8.8.8.8
+          Protocol ID = 0x0011 (Network support of Local address in TFT indicator)
+          Data =
+        DNN = "default.mnc001.mcc001.gprs"
+10:34:51.135 [NAS] DL 01dd 5GMM: DL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xddbf2395
+        Sequence number = 0x5b
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x68 (DL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 1
+          Procedure transaction identity = 30
+          Message type = 0xc2 (PDU session establishment accept)
+          Selected PDU session type = 0x1 (IPv4)
+          Selected SSC mode = 0x1 (1)
+          Authorized QoS rules:
+            QoS rule 1:
+              QoS rule identifier = 1
+              Rule operation code = 1 (create new QoS rule)
+              DQR = 1 (the QoS rule is the default QoS rule)
+              Number of packet filters = 1
+              Packet filter identifier = 0
+                Packet filter direction = 3 (bidirectional)
+                Match-all
+              QoS rule precedence = 255
+              QFI = 1
+          Session AMBR:
+            Session-AMBR for downlink = 10000 Mbps
+            Session-AMBR for uplink = 3000000 kbps
+          5GSM cause = 0x32 (PDU session type IPv4 only allowed)
+          PDU address:
+            SI6LLA = 0
+            PDU session type = 1 (IPv4)
+            IPv4 = 192.168.2.2
+          S-NSSAI:
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+          Always-on PDU session indication = 1
+          Authorized QoS flow descriptions:
+            QoS flow description 1:
+              QFI = 1
+              Operation code = 1 (create new QoS flow description)
+              E = 1 (parameters list is included)
+              Number of parameters = 1
+              5QI = 9
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 03 00 00 0a 81 06 08 08 08 08
+            Protocol ID = 0x000d (DNS Server IPv4 Address)
+            Data = 8.8.8.8
+            Protocol ID = 0x0011 (Network support of Local address in TFT indicator)
+            Data =
+          DNN = "default.mnc001.mcc001.gprs"
+        PDU session ID = 1
+10:34:51.135 [NGAP] TO 01dd 019f 127.0.1.1:38321 PDU session resource setup request
+        initiatingMessage: {
+          procedureCode id-PDUSessionResourceSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-PDUSessionResourceSetupListSUReq,
+                criticality reject,
+                value {
+                  {
+                    pDUSessionID 1,
+                    pDUSessionNAS-PDU '7E02DDBF23955B7E00680100652E011EC211000901000631300101FF010606271004B71B5932290501C0A80202220101817900060120410101097B00188080210A0300000A810608080808000D0408080808001100251B0764656661756C74066D6E63303031066D636330303104677072731201'H,
+                    s-NSSAI {
+                      sST '01'H
+                    },
+                    pDUSessionResourceSetupRequestTransfer {
+                      protocolIEs {
+                        {
+                          id id-PDUSessionAggregateMaximumBitRate,
+                          criticality reject,
+                          value {
+                            pDUSessionAggregateMaximumBitRateDL 10000000000,
+                            pDUSessionAggregateMaximumBitRateUL 3000000000
+                          }
+                        },
+                        {
+                          id id-UL-NGU-UP-TNLInformation,
+                          criticality reject,
+                          value gTPTunnel: {
+                            transportLayerAddress '7F000164'H,
+                            gTP-TEID '84E62B87'H
+                          }
+                        },
+                        {
+                          id id-PDUSessionType,
+                          criticality reject,
+                          value ipv4
+                        },
+                        {
+                          id id-QosFlowSetupRequestList,
+                          criticality reject,
+                          value {
+                            {
+                              qosFlowIdentifier 1,
+                              qosFlowLevelQosParameters {
+                                qosCharacteristics nonDynamic5QI: {
+                                  fiveQI 9
+                                },
+                                allocationAndRetentionPriority {
+                                  priorityLevelARP 15,
+                                  pre-emptionCapability shall-not-trigger-pre-emption,
+                                  pre-emptionVulnerability not-pre-emptable
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                id id-UEAggregateMaximumBitRate,
+                criticality ignore,
+                value {
+                  uEAggregateMaximumBitRateDL 10000000000,
+                  uEAggregateMaximumBitRateUL 3000000000
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.135 [IMS] FROM 1a NAS register ack
+10:34:51.150 [NGAP] FROM 01dd 019f 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E02F6F34052867E006701002B2E021FC1FFFF91B17B00208080211001000010810600000000830600000000000A00001000000D0000110012028125050470646E30'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.150 [NAS] UL 01dd 5GMM: UL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xf6f34052
+        Sequence number = 0x86
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x67 (UL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 2
+          Procedure transaction identity = 31
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x1 (IPv4)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 2
+        Request type = 0x1 (initial request)
+        DNN = "pdn0"
+10:34:51.150 [NAS] UL 01dd 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 2
+        Procedure transaction identity = 31
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x1 (IPv4)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:51.150 [NAS] DL 01dd 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 2
+        Procedure transaction identity = 31
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x1 (IPv4)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:51.150 [NAS] DL 01dd 5GMM: DL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x9760f564
+        Sequence number = 0x5c
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x68 (DL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 2
+          Procedure transaction identity = 31
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x1 (IPv4)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 2
+        5GMM cause = 0x5b (DNN not supported or not subscribed in the slice)
+10:34:51.150 [NGAP] TO 01dd 019f 127.0.1.1:38321 Downlink NAS transport
+        initiatingMessage: {
+          procedureCode id-DownlinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E029760F5645C7E006801002B2E021FC1FFFF91B17B00208080211001000010810600000000830600000000000A00001000000D000011001202585B'H
+              }
+            }
+          }
+        }
+
+10:34:51.175 [NGAP] FROM 01dd 019f 127.0.1.1:38321 PDU session resource setup response
+        successfulOutcome: {
+          procedureCode id-PDUSessionResourceSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 415
+              },
+              {
+                id id-PDUSessionResourceSetupListSURes,
+                criticality ignore,
+                value {
+                  {
+                    pDUSessionID 1,
+                    pDUSessionResourceSetupResponseTransfer {
+                      dLQosFlowPerTNLInformation {
+                        uPTransportLayerInformation gTPTunnel: {
+                          transportLayerAddress '7F000101'H,
+                          gTP-TEID 'FBF70511'H
+                        },
+                        associatedQosFlowList {
+                          {
+                            qosFlowIdentifier 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:53.030 [NGAP] FROM 01dd 019f 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E02D669660B877E004509000BF200F110800101633801A1'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:53.030 [NAS] UL 01dd 5GMM: Deregistration request
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xd669660b
+        Sequence number = 0x87
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x45 (Deregistration request)
+        Deregistration type = 0x9 (Switch off=1, Access type=3GPP access)
+        ngKSI:
+          TSC = 0
+          NAS key set identifier = 0
+        5GS mobile identity:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x633801a1
+10:34:53.030 [NGAP] TO 01dd 019f 127.0.1.1:38321 UE context release command
+        initiatingMessage: {
+          procedureCode id-UEContextRelease,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-UE-NGAP-IDs,
+                criticality reject,
+                value uE-NGAP-ID-pair: {
+                  aMF-UE-NGAP-ID 477,
+                  rAN-UE-NGAP-ID 415
+                }
+              },
+              {
+                id id-Cause,
+                criticality ignore,
+                value nas: deregister
+              }
+            }
+          }
+        }
+
+10:34:53.030 [IMS] TO 1a NAS deregister
+10:34:53.030 [NGAP] FROM 01dd 019f 127.0.1.1:38321 PDU session resource notify
+        initiatingMessage: {
+          procedureCode id-PDUSessionResourceNotify,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 415
+              },
+              {
+                id id-PDUSessionResourceReleasedListNot,
+                criticality ignore,
+                value {
+                  {
+                    pDUSessionID 1,
+                    pDUSessionResourceNotifyReleasedTransfer {
+                      cause transport: transport-resource-unavailable
+                    }
+                  }
+                }
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:53.030 [NGAP] -  ignoring PDU session resource notify
+10:34:53.030 [NGAP] FROM 01dd 019f 127.0.1.1:38321 UE context release complete
+        successfulOutcome: {
+          procedureCode id-UEContextRelease,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 477
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 415
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:55.075 [NGAP] FROM - 01a0 127.0.1.1:38321 Initial UE message
+        initiatingMessage: {
+          procedureCode id-InitialUEMessage,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E0159F41B3D887E004109000BF200F110800101633801A12E02E0E071002B7E004109000BF200F110800101633801A110030400102E02E0E02F0201015200F110000064180101530101'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality reject,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              },
+              {
+                id id-RRCEstablishmentCause,
+                criticality ignore,
+                value mo-Signalling
+              },
+              {
+                id id-UEContextRequest,
+                criticality ignore,
+                value requested
+              }
+            }
+          }
+        }
+
+10:34:55.075 [NAS] UL 01de 5GMM: Registration request
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x1 (Integrity protected)
+        Auth code = 0x59f41b3d
+        Sequence number = 0x88
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x41 (Registration request)
+        5GS registration type:
+          Follow-on request bit = 1
+          Value = 1 (initial registration)
+        ngKSI:
+          TSC = 0
+          NAS key set identifier = 0
+        5GS mobile identity:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x633801a1
+        UE security capability:
+          0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+          0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+        NAS message container:
+          Protocol discriminator = 0x7e (5GS Mobility Management)
+          Security header = 0x0 (Plain 5GS NAS message, not security protected)
+          Message type = 0x41 (Registration request)
+          5GS registration type:
+            Follow-on request bit = 1
+            Value = 1 (initial registration)
+          ngKSI:
+            TSC = 0
+            NAS key set identifier = 0
+          5GS mobile identity:
+            5G-GUTI
+              MCC = 001
+              MNC = 01 
+              AMF Region ID = 128
+              AMF Set ID = 4
+              AMF Pointer = 1
+              5G-TMSI = 0x633801a1
+          5GMM capability:
+            0x04 (SGC=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=0, LPP=1, HO attach=0, S1 mode=0)
+            0x00 (RACS=0, NSSAA=0, 5G-LCS=0, V2XCNPC5=0, V2XCEPC5=0, V2X=0, 5G-UP CIoT=0, 5GSRVCC=0)
+            0x10 (5G ProSe-l2relay=0, 5G ProSe-dc=0, 5G ProSe-dd=0, ER-NSSAI=1, 5G-EHC-CP CIoT=0, multipleUP=0, WUSA=0, CAG=0)
+          UE security capability:
+            0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+            0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+          Requested NSSAI:
+            S-NSSAI
+              Length of S-NSSAI contents = 1 (SST)
+              SST = 0x01
+          Last visited registered TAI:
+            MCC = 001
+            MNC = 01 
+            TAC = 0x000064
+          UE's usage setting = 0x01 (Data centric)
+          5GS update type = 0x01 (EPS-PNB-CIoT=no additional information, 5GS-PNB-CIoT=no additional information, NG-RAN-RCU=0, SMS requested=1)
+10:34:55.075 [NAS] -  01de 5GS encryption caps=0xe0 integrity caps=0xe0
+10:34:55.075 [NAS] -  01de 5GS encryption caps=0xe0 integrity caps=0xe0
+10:34:55.076 [NAS] DL 01de 5GMM: Registration accept
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x6c1e205c
+        Sequence number = 0x5d
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x42 (Registration accept)
+        5GS registration result = 0x09 (Disaster roaming registration result=0, Emergency registered=0, NSSAA to be performed=0, SMS allowed=1, 3GPP access)
+        5G-GUTI:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x499632b9
+        TAI list:
+          Partial tracking area identity list 1
+            Type of list = 0 (list of TACs belonging to one PLMN or SNPN, with non-consecutive TAC values)
+            Number of elements = 1
+            MCC = 001
+            MNC = 01 
+            TAC = 0x000064
+        Allowed NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        Configured NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        5GS network feature support:
+          0x03 (MPSI=0, IWK N26=0, EMF=not supported, EMC=not supported, IMS-VoPS-N3GPP=1, IMS-VoPS-3GPP=1)
+          0x00 (5G-UP CIoT=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=both CE mode A and CE mode B are not restricted, MCSI=0, EMCN3=0)
+        T3512 value:
+          Value = 30
+          Unit = 5 (1 minute)
+        Emergency number list:
+          Length = 8
+          Data = 03 1f 19 f1 03 1f 11 f2
+10:34:55.076 [NGAP] TO 01de 01a0 127.0.1.1:38321 Initial context setup request
+        initiatingMessage: {
+          procedureCode id-InitialContextSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-GUAMI,
+                criticality reject,
+                value {
+                  pLMNIdentity '00F110'H,
+                  aMFRegionID '80'H,
+                  aMFSetID '0000000100'B,
+                  aMFPointer '000001'B
+                }
+              },
+              {
+                id id-AllowedNSSAI,
+                criticality reject,
+                value {
+                  {
+                    s-NSSAI {
+                      sST '01'H
+                    }
+                  }
+                }
+              },
+              {
+                id id-UESecurityCapabilities,
+                criticality reject,
+                value {
+                  nRencryptionAlgorithms 'C000'H,
+                  nRintegrityProtectionAlgorithms 'C000'H,
+                  eUTRAencryptionAlgorithms '0000'H,
+                  eUTRAintegrityProtectionAlgorithms '0000'H
+                }
+              },
+              {
+                id id-SecurityKey,
+                criticality reject,
+                value '3FA60D5F6EBAE916260530BAF3A89A23F7558454DF03F1233CB75A3067EC5993'H
+              },
+              {
+                id id-MobilityRestrictionList,
+                criticality ignore,
+                value {
+                  servingPLMN '00F110'H
+                }
+              },
+              {
+                id id-MaskedIMEISV,
+                criticality ignore,
+                value '0123456700FFFF01'H
+              },
+              {
+                id id-NAS-PDU,
+                criticality ignore,
+                value '7E026C1E205C5D7E0042010977000BF200F110800101499632B954070000F1100000641502010131020101210203005E01BE3408031F19F1031F11F2'H
+              },
+              {
+                id id-RedirectionVoiceFallback,
+                criticality ignore,
+                value possible
+              }
+            }
+          }
+        }
+
+10:34:55.076 [NAS] -  01de HINTS: imsi=001010123456789 imeisv=0123456700000101 global_ran_node_id=00101.74565 ran_address=127.0.1.1:38321 ran_ue_id=416
+10:34:55.115 [NGAP] FROM 01de 01a0 127.0.1.1:38321 UE radio capability info indication
+        initiatingMessage: {
+          procedureCode id-UERadioCapabilityInfoIndication,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-UERadioCapability,
+                criticality ignore,
+                value '03C0876C1A033A0474E5A02DFBD8386A00002C1262E000307E1A0018DFF800B8004C5C4D90000010A8001AB418000C00F40E3C873E0000417003F8001C00FE0000100389A00000000404D2B0000001C020277C0000000000000C98A0002000012CB28003934146C0000B400F000100000004008010244AA01600'H
+              },
+              {
+                id id-UERadioCapabilityForPaging,
+                criticality ignore,
+                value {
+                  uERadioCapabilityForPagingOfNR {
+                    criticalExtensions c1: ueRadioPagingInformation: {
+                      supportedBandListNRForPaging {
+                        78
+                      },
+                      nonCriticalExtension {
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:55.135 [NGAP] FROM 01de 01a0 127.0.1.1:38321 Initial context setup response
+        successfulOutcome: {
+          procedureCode id-InitialContextSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 416
+              }
+            }
+          }
+        }
+
+10:34:55.135 [NGAP] FROM 01de 01a0 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E02CB0D1900897E0043'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:55.135 [NAS] UL 01de 5GMM: Registration complete
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xcb0d1900
+        Sequence number = 0x89
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x43 (Registration complete)
+10:34:55.135 [IMS] TO 1b NAS register: imsi=001010123456789 imeisv=0123456700000101 flags=0
+10:34:55.135 [NAS] DL 01de 5GMM: Configuration update command
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x22e1e095
+        Sequence number = 0x5e
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x54 (Configuration update command)
+        Full name for network:
+          Length = 16
+          Data = 81 c1 76 58 9e 9e bf cd 74 90 b3 4c bf bf e5 6b
+        Short name for network:
+          Length = 9
+          Data = 81 c1 76 58 9e 9e bf cd 74
+        Local time zone = 0
+        Universal time and local time zone:
+          Data = 62 21 30 90 43 55 00
+        Network daylight saving time:
+          Length = 1
+          Data = 00
+10:34:55.135 [NGAP] TO 01de 01a0 127.0.1.1:38321 Downlink NAS transport
+        initiatingMessage: {
+          procedureCode id-DownlinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E0222E1E0955E7E0054431081C176589E9EBFCD7490B34CBFBFE56B450981C176589E9EBFCD7446004762213090435500490100'H
+              }
+            }
+          }
+        }
+
+10:34:55.135 [NGAP] FROM 01de 01a0 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E029071163D8A7E006701002E2E0120C1FFFF93B17B00238080211001000010810600000000830600000000000300000A00001000000D00001100120181'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:55.135 [NAS] UL 01de 5GMM: UL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x9071163d
+        Sequence number = 0x8a
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x67 (UL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 1
+          Procedure transaction identity = 32
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x3 (IPv4v6)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x0003 (DNS Server IPv6 Address Request)
+            Data =
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 1
+        Request type = 0x1 (initial request)
+10:34:55.135 [NAS] UL 01de 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 1
+        Procedure transaction identity = 32
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x3 (IPv4v6)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x0003 (DNS Server IPv6 Address Request)
+          Data =
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:55.135 [NAS] DL 01de 5GSM: PDU session establishment accept
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 1
+        Procedure transaction identity = 32
+        Message type = 0xc2 (PDU session establishment accept)
+        Selected PDU session type = 0x1 (IPv4)
+        Selected SSC mode = 0x1 (1)
+        Authorized QoS rules:
+          QoS rule 1:
+            QoS rule identifier = 1
+            Rule operation code = 1 (create new QoS rule)
+            DQR = 1 (the QoS rule is the default QoS rule)
+            Number of packet filters = 1
+            Packet filter identifier = 0
+              Packet filter direction = 3 (bidirectional)
+              Match-all
+            QoS rule precedence = 255
+            QFI = 1
+        Session AMBR:
+          Session-AMBR for downlink = 10000 Mbps
+          Session-AMBR for uplink = 3000000 kbps
+        5GSM cause = 0x32 (PDU session type IPv4 only allowed)
+        PDU address:
+          SI6LLA = 0
+          PDU session type = 1 (IPv4)
+          IPv4 = 192.168.2.2
+        S-NSSAI:
+          Length of S-NSSAI contents = 1 (SST)
+          SST = 0x01
+        Always-on PDU session indication = 1
+        Authorized QoS flow descriptions:
+          QoS flow description 1:
+            QFI = 1
+            Operation code = 1 (create new QoS flow description)
+            E = 1 (parameters list is included)
+            Number of parameters = 1
+            5QI = 9
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 03 00 00 0a 81 06 08 08 08 08
+          Protocol ID = 0x000d (DNS Server IPv4 Address)
+          Data = 8.8.8.8
+          Protocol ID = 0x0011 (Network support of Local address in TFT indicator)
+          Data =
+        DNN = "default.mnc001.mcc001.gprs"
+10:34:55.135 [NAS] DL 01de 5GMM: DL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x46ab7391
+        Sequence number = 0x5f
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x68 (DL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 1
+          Procedure transaction identity = 32
+          Message type = 0xc2 (PDU session establishment accept)
+          Selected PDU session type = 0x1 (IPv4)
+          Selected SSC mode = 0x1 (1)
+          Authorized QoS rules:
+            QoS rule 1:
+              QoS rule identifier = 1
+              Rule operation code = 1 (create new QoS rule)
+              DQR = 1 (the QoS rule is the default QoS rule)
+              Number of packet filters = 1
+              Packet filter identifier = 0
+                Packet filter direction = 3 (bidirectional)
+                Match-all
+              QoS rule precedence = 255
+              QFI = 1
+          Session AMBR:
+            Session-AMBR for downlink = 10000 Mbps
+            Session-AMBR for uplink = 3000000 kbps
+          5GSM cause = 0x32 (PDU session type IPv4 only allowed)
+          PDU address:
+            SI6LLA = 0
+            PDU session type = 1 (IPv4)
+            IPv4 = 192.168.2.2
+          S-NSSAI:
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+          Always-on PDU session indication = 1
+          Authorized QoS flow descriptions:
+            QoS flow description 1:
+              QFI = 1
+              Operation code = 1 (create new QoS flow description)
+              E = 1 (parameters list is included)
+              Number of parameters = 1
+              5QI = 9
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 03 00 00 0a 81 06 08 08 08 08
+            Protocol ID = 0x000d (DNS Server IPv4 Address)
+            Data = 8.8.8.8
+            Protocol ID = 0x0011 (Network support of Local address in TFT indicator)
+            Data =
+          DNN = "default.mnc001.mcc001.gprs"
+        PDU session ID = 1
+10:34:55.135 [NGAP] TO 01de 01a0 127.0.1.1:38321 PDU session resource setup request
+        initiatingMessage: {
+          procedureCode id-PDUSessionResourceSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-PDUSessionResourceSetupListSUReq,
+                criticality reject,
+                value {
+                  {
+                    pDUSessionID 1,
+                    pDUSessionNAS-PDU '7E0246AB73915F7E00680100652E0120C211000901000631300101FF010606271004B71B5932290501C0A80202220101817900060120410101097B00188080210A0300000A810608080808000D0408080808001100251B0764656661756C74066D6E63303031066D636330303104677072731201'H,
+                    s-NSSAI {
+                      sST '01'H
+                    },
+                    pDUSessionResourceSetupRequestTransfer {
+                      protocolIEs {
+                        {
+                          id id-PDUSessionAggregateMaximumBitRate,
+                          criticality reject,
+                          value {
+                            pDUSessionAggregateMaximumBitRateDL 10000000000,
+                            pDUSessionAggregateMaximumBitRateUL 3000000000
+                          }
+                        },
+                        {
+                          id id-UL-NGU-UP-TNLInformation,
+                          criticality reject,
+                          value gTPTunnel: {
+                            transportLayerAddress '7F000164'H,
+                            gTP-TEID '2D94006E'H
+                          }
+                        },
+                        {
+                          id id-PDUSessionType,
+                          criticality reject,
+                          value ipv4
+                        },
+                        {
+                          id id-QosFlowSetupRequestList,
+                          criticality reject,
+                          value {
+                            {
+                              qosFlowIdentifier 1,
+                              qosFlowLevelQosParameters {
+                                qosCharacteristics nonDynamic5QI: {
+                                  fiveQI 9
+                                },
+                                allocationAndRetentionPriority {
+                                  priorityLevelARP 15,
+                                  pre-emptionCapability shall-not-trigger-pre-emption,
+                                  pre-emptionVulnerability not-pre-emptable
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                id id-UEAggregateMaximumBitRate,
+                criticality ignore,
+                value {
+                  uEAggregateMaximumBitRateDL 10000000000,
+                  uEAggregateMaximumBitRateUL 3000000000
+                }
+              }
+            }
+          }
+        }
+
+10:34:55.135 [IMS] FROM 1b NAS register ack
+10:34:55.145 [NGAP] FROM 01de 01a0 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E0265627EC58B7E006701002B2E0221C1FFFF91B17B00208080211001000010810600000000830600000000000A00001000000D0000110012028125050470646E30'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:55.145 [NAS] UL 01de 5GMM: UL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x65627ec5
+        Sequence number = 0x8b
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x67 (UL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 2
+          Procedure transaction identity = 33
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x1 (IPv4)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 2
+        Request type = 0x1 (initial request)
+        DNN = "pdn0"
+10:34:55.145 [NAS] UL 01de 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 2
+        Procedure transaction identity = 33
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x1 (IPv4)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:55.145 [NAS] DL 01de 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 2
+        Procedure transaction identity = 33
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x1 (IPv4)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:55.145 [NAS] DL 01de 5GMM: DL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x5d85bb40
+        Sequence number = 0x60
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x68 (DL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 2
+          Procedure transaction identity = 33
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x1 (IPv4)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 2
+        5GMM cause = 0x5b (DNN not supported or not subscribed in the slice)
+10:34:55.145 [NGAP] TO 01de 01a0 127.0.1.1:38321 Downlink NAS transport
+        initiatingMessage: {
+          procedureCode id-DownlinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E025D85BB40607E006801002B2E0221C1FFFF91B17B00208080211001000010810600000000830600000000000A00001000000D000011001202585B'H
+              }
+            }
+          }
+        }
+
+10:34:55.155 [NGAP] FROM 01de 01a0 127.0.1.1:38321 PDU session resource setup response
+        successfulOutcome: {
+          procedureCode id-PDUSessionResourceSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 416
+              },
+              {
+                id id-PDUSessionResourceSetupListSURes,
+                criticality ignore,
+                value {
+                  {
+                    pDUSessionID 1,
+                    pDUSessionResourceSetupResponseTransfer {
+                      dLQosFlowPerTNLInformation {
+                        uPTransportLayerInformation gTPTunnel: {
+                          transportLayerAddress '7F000101'H,
+                          gTP-TEID '5901BAE2'H
+                        },
+                        associatedQosFlowList {
+                          {
+                            qosFlowIdentifier 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:57.030 [NGAP] FROM 01de 01a0 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 416
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E02FE1937838C7E004509000BF200F110800101499632B9'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:57.030 [NAS] UL 01de 5GMM: Deregistration request
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xfe193783
+        Sequence number = 0x8c
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x45 (Deregistration request)
+        Deregistration type = 0x9 (Switch off=1, Access type=3GPP access)
+        ngKSI:
+          TSC = 0
+          NAS key set identifier = 0
+        5GS mobile identity:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x499632b9
+10:34:57.030 [NGAP] TO 01de 01a0 127.0.1.1:38321 UE context release command
+        initiatingMessage: {
+          procedureCode id-UEContextRelease,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-UE-NGAP-IDs,
+                criticality reject,
+                value uE-NGAP-ID-pair: {
+                  aMF-UE-NGAP-ID 478,
+                  rAN-UE-NGAP-ID 416
+                }
+              },
+              {
+                id id-Cause,
+                criticality ignore,
+                value nas: deregister
+              }
+            }
+          }
+        }
+
+10:34:57.030 [IMS] TO 1b NAS deregister
+10:34:57.031 [NGAP] FROM 01de 01a0 127.0.1.1:38321 UE context release complete
+        successfulOutcome: {
+          procedureCode id-UEContextRelease,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 478
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 416
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              },
+              {
+                id id-PDUSessionResourceListCxtRelCpl,
+                criticality reject,
+                value {
+                  {
+                    pDUSessionID 1
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:59.075 [NGAP] FROM - 01a1 127.0.1.1:38321 Initial UE message
+        initiatingMessage: {
+          procedureCode id-InitialUEMessage,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E01A7A50D898D7E004109000BF200F110800101499632B92E02E0E071002B7E004109000BF200F110800101499632B910030400102E02E0E02F0201015200F110000064180101530101'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality reject,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              },
+              {
+                id id-RRCEstablishmentCause,
+                criticality ignore,
+                value mo-Signalling
+              },
+              {
+                id id-UEContextRequest,
+                criticality ignore,
+                value requested
+              }
+            }
+          }
+        }
+
+10:34:59.075 [NAS] UL 01df 5GMM: Registration request
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x1 (Integrity protected)
+        Auth code = 0xa7a50d89
+        Sequence number = 0x8d
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x41 (Registration request)
+        5GS registration type:
+          Follow-on request bit = 1
+          Value = 1 (initial registration)
+        ngKSI:
+          TSC = 0
+          NAS key set identifier = 0
+        5GS mobile identity:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x499632b9
+        UE security capability:
+          0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+          0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+        NAS message container:
+          Protocol discriminator = 0x7e (5GS Mobility Management)
+          Security header = 0x0 (Plain 5GS NAS message, not security protected)
+          Message type = 0x41 (Registration request)
+          5GS registration type:
+            Follow-on request bit = 1
+            Value = 1 (initial registration)
+          ngKSI:
+            TSC = 0
+            NAS key set identifier = 0
+          5GS mobile identity:
+            5G-GUTI
+              MCC = 001
+              MNC = 01 
+              AMF Region ID = 128
+              AMF Set ID = 4
+              AMF Pointer = 1
+              5G-TMSI = 0x499632b9
+          5GMM capability:
+            0x04 (SGC=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=0, LPP=1, HO attach=0, S1 mode=0)
+            0x00 (RACS=0, NSSAA=0, 5G-LCS=0, V2XCNPC5=0, V2XCEPC5=0, V2X=0, 5G-UP CIoT=0, 5GSRVCC=0)
+            0x10 (5G ProSe-l2relay=0, 5G ProSe-dc=0, 5G ProSe-dd=0, ER-NSSAI=1, 5G-EHC-CP CIoT=0, multipleUP=0, WUSA=0, CAG=0)
+          UE security capability:
+            0xe0 (5G-EA0=1, 128-5G-EA1=1, 128-5G-EA2=1, 128-5G-EA3=0, 5G-EA4=0, 5G-EA5=0, 5G-EA6=0, 5G-EA7=0)
+            0xe0 (5G-IA0=1, 128-5G-IA1=1, 128-5G-IA2=1, 128-5G-IA3=0, 5G-IA4=0, 5G-IA5=0, 5G-IA6=0, 5G-IA7=0)
+          Requested NSSAI:
+            S-NSSAI
+              Length of S-NSSAI contents = 1 (SST)
+              SST = 0x01
+          Last visited registered TAI:
+            MCC = 001
+            MNC = 01 
+            TAC = 0x000064
+          UE's usage setting = 0x01 (Data centric)
+          5GS update type = 0x01 (EPS-PNB-CIoT=no additional information, 5GS-PNB-CIoT=no additional information, NG-RAN-RCU=0, SMS requested=1)
+10:34:59.075 [NAS] -  01df 5GS encryption caps=0xe0 integrity caps=0xe0
+10:34:59.075 [NAS] -  01df 5GS encryption caps=0xe0 integrity caps=0xe0
+10:34:59.076 [NAS] DL 01df 5GMM: Registration accept
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xd1443e12
+        Sequence number = 0x61
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x42 (Registration accept)
+        5GS registration result = 0x09 (Disaster roaming registration result=0, Emergency registered=0, NSSAA to be performed=0, SMS allowed=1, 3GPP access)
+        5G-GUTI:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x013df333
+        TAI list:
+          Partial tracking area identity list 1
+            Type of list = 0 (list of TACs belonging to one PLMN or SNPN, with non-consecutive TAC values)
+            Number of elements = 1
+            MCC = 001
+            MNC = 01 
+            TAC = 0x000064
+        Allowed NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        Configured NSSAI:
+          S-NSSAI
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+        5GS network feature support:
+          0x03 (MPSI=0, IWK N26=0, EMF=not supported, EMC=not supported, IMS-VoPS-N3GPP=1, IMS-VoPS-3GPP=1)
+          0x00 (5G-UP CIoT=0, 5G-IPHC-CP CIoT=0, N3 data=0, 5G-CP CIoT=0, RestrictEC=both CE mode A and CE mode B are not restricted, MCSI=0, EMCN3=0)
+        T3512 value:
+          Value = 30
+          Unit = 5 (1 minute)
+        Emergency number list:
+          Length = 8
+          Data = 03 1f 19 f1 03 1f 11 f2
+10:34:59.076 [NGAP] TO 01df 01a1 127.0.1.1:38321 Initial context setup request
+        initiatingMessage: {
+          procedureCode id-InitialContextSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-GUAMI,
+                criticality reject,
+                value {
+                  pLMNIdentity '00F110'H,
+                  aMFRegionID '80'H,
+                  aMFSetID '0000000100'B,
+                  aMFPointer '000001'B
+                }
+              },
+              {
+                id id-AllowedNSSAI,
+                criticality reject,
+                value {
+                  {
+                    s-NSSAI {
+                      sST '01'H
+                    }
+                  }
+                }
+              },
+              {
+                id id-UESecurityCapabilities,
+                criticality reject,
+                value {
+                  nRencryptionAlgorithms 'C000'H,
+                  nRintegrityProtectionAlgorithms 'C000'H,
+                  eUTRAencryptionAlgorithms '0000'H,
+                  eUTRAintegrityProtectionAlgorithms '0000'H
+                }
+              },
+              {
+                id id-SecurityKey,
+                criticality reject,
+                value '038FCD9B7A6AC4DF95D3C79E6630B40FBD4F2D3A83BCAADBE28EF5A51AA47238'H
+              },
+              {
+                id id-MobilityRestrictionList,
+                criticality ignore,
+                value {
+                  servingPLMN '00F110'H
+                }
+              },
+              {
+                id id-MaskedIMEISV,
+                criticality ignore,
+                value '0123456700FFFF01'H
+              },
+              {
+                id id-NAS-PDU,
+                criticality ignore,
+                value '7E02D1443E12617E0042010977000BF200F110800101013DF33354070000F1100000641502010131020101210203005E01BE3408031F19F1031F11F2'H
+              },
+              {
+                id id-RedirectionVoiceFallback,
+                criticality ignore,
+                value possible
+              }
+            }
+          }
+        }
+
+10:34:59.076 [NAS] -  01df HINTS: imsi=001010123456789 imeisv=0123456700000101 global_ran_node_id=00101.74565 ran_address=127.0.1.1:38321 ran_ue_id=417
+10:34:59.115 [NGAP] FROM 01df 01a1 127.0.1.1:38321 UE radio capability info indication
+        initiatingMessage: {
+          procedureCode id-UERadioCapabilityInfoIndication,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-UERadioCapability,
+                criticality ignore,
+                value '03C0876C1A033A0474E5A02DFBD8386A00002C1262E000307E1A0018DFF800B8004C5C4D90000010A8001AB418000C00F40E3C873E0000417003F8001C00FE0000100389A00000000404D2B0000001C020277C0000000000000C98A0002000012CB28003934146C0000B400F000100000004008010244AA01600'H
+              },
+              {
+                id id-UERadioCapabilityForPaging,
+                criticality ignore,
+                value {
+                  uERadioCapabilityForPagingOfNR {
+                    criticalExtensions c1: ueRadioPagingInformation: {
+                      supportedBandListNRForPaging {
+                        78
+                      },
+                      nonCriticalExtension {
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:59.135 [NGAP] FROM 01df 01a1 127.0.1.1:38321 Initial context setup response
+        successfulOutcome: {
+          procedureCode id-InitialContextSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 417
+              }
+            }
+          }
+        }
+
+10:34:59.135 [NGAP] FROM 01df 01a1 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E023458AFDC8E7E0043'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:59.135 [NAS] UL 01df 5GMM: Registration complete
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x3458afdc
+        Sequence number = 0x8e
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x43 (Registration complete)
+10:34:59.135 [IMS] TO 1c NAS register: imsi=001010123456789 imeisv=0123456700000101 flags=0
+10:34:59.135 [NAS] DL 01df 5GMM: Configuration update command
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xbb878e5b
+        Sequence number = 0x62
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x54 (Configuration update command)
+        Full name for network:
+          Length = 16
+          Data = 81 c1 76 58 9e 9e bf cd 74 90 b3 4c bf bf e5 6b
+        Short name for network:
+          Length = 9
+          Data = 81 c1 76 58 9e 9e bf cd 74
+        Local time zone = 0
+        Universal time and local time zone:
+          Data = 62 21 30 90 43 95 00
+        Network daylight saving time:
+          Length = 1
+          Data = 00
+10:34:59.135 [NGAP] TO 01df 01a1 127.0.1.1:38321 Downlink NAS transport
+        initiatingMessage: {
+          procedureCode id-DownlinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E02BB878E5B627E0054431081C176589E9EBFCD7490B34CBFBFE56B450981C176589E9EBFCD7446004762213090439500490100'H
+              }
+            }
+          }
+        }
+
+10:34:59.135 [NGAP] FROM 01df 01a1 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E02BD7D77D58F7E006701002E2E0122C1FFFF93B17B00238080211001000010810600000000830600000000000300000A00001000000D00001100120181'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:59.135 [NAS] UL 01df 5GMM: UL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xbd7d77d5
+        Sequence number = 0x8f
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x67 (UL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 1
+          Procedure transaction identity = 34
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x3 (IPv4v6)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x0003 (DNS Server IPv6 Address Request)
+            Data =
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 1
+        Request type = 0x1 (initial request)
+10:34:59.135 [NAS] UL 01df 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 1
+        Procedure transaction identity = 34
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x3 (IPv4v6)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x0003 (DNS Server IPv6 Address Request)
+          Data =
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:59.135 [NAS] DL 01df 5GSM: PDU session establishment accept
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 1
+        Procedure transaction identity = 34
+        Message type = 0xc2 (PDU session establishment accept)
+        Selected PDU session type = 0x1 (IPv4)
+        Selected SSC mode = 0x1 (1)
+        Authorized QoS rules:
+          QoS rule 1:
+            QoS rule identifier = 1
+            Rule operation code = 1 (create new QoS rule)
+            DQR = 1 (the QoS rule is the default QoS rule)
+            Number of packet filters = 1
+            Packet filter identifier = 0
+              Packet filter direction = 3 (bidirectional)
+              Match-all
+            QoS rule precedence = 255
+            QFI = 1
+        Session AMBR:
+          Session-AMBR for downlink = 10000 Mbps
+          Session-AMBR for uplink = 3000000 kbps
+        5GSM cause = 0x32 (PDU session type IPv4 only allowed)
+        PDU address:
+          SI6LLA = 0
+          PDU session type = 1 (IPv4)
+          IPv4 = 192.168.2.2
+        S-NSSAI:
+          Length of S-NSSAI contents = 1 (SST)
+          SST = 0x01
+        Always-on PDU session indication = 1
+        Authorized QoS flow descriptions:
+          QoS flow description 1:
+            QFI = 1
+            Operation code = 1 (create new QoS flow description)
+            E = 1 (parameters list is included)
+            Number of parameters = 1
+            5QI = 9
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 03 00 00 0a 81 06 08 08 08 08
+          Protocol ID = 0x000d (DNS Server IPv4 Address)
+          Data = 8.8.8.8
+          Protocol ID = 0x0011 (Network support of Local address in TFT indicator)
+          Data =
+        DNN = "default.mnc001.mcc001.gprs"
+10:34:59.135 [NAS] DL 01df 5GMM: DL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x974fa6c5
+        Sequence number = 0x63
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x68 (DL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 1
+          Procedure transaction identity = 34
+          Message type = 0xc2 (PDU session establishment accept)
+          Selected PDU session type = 0x1 (IPv4)
+          Selected SSC mode = 0x1 (1)
+          Authorized QoS rules:
+            QoS rule 1:
+              QoS rule identifier = 1
+              Rule operation code = 1 (create new QoS rule)
+              DQR = 1 (the QoS rule is the default QoS rule)
+              Number of packet filters = 1
+              Packet filter identifier = 0
+                Packet filter direction = 3 (bidirectional)
+                Match-all
+              QoS rule precedence = 255
+              QFI = 1
+          Session AMBR:
+            Session-AMBR for downlink = 10000 Mbps
+            Session-AMBR for uplink = 3000000 kbps
+          5GSM cause = 0x32 (PDU session type IPv4 only allowed)
+          PDU address:
+            SI6LLA = 0
+            PDU session type = 1 (IPv4)
+            IPv4 = 192.168.2.2
+          S-NSSAI:
+            Length of S-NSSAI contents = 1 (SST)
+            SST = 0x01
+          Always-on PDU session indication = 1
+          Authorized QoS flow descriptions:
+            QoS flow description 1:
+              QFI = 1
+              Operation code = 1 (create new QoS flow description)
+              E = 1 (parameters list is included)
+              Number of parameters = 1
+              5QI = 9
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 03 00 00 0a 81 06 08 08 08 08
+            Protocol ID = 0x000d (DNS Server IPv4 Address)
+            Data = 8.8.8.8
+            Protocol ID = 0x0011 (Network support of Local address in TFT indicator)
+            Data =
+          DNN = "default.mnc001.mcc001.gprs"
+        PDU session ID = 1
+10:34:59.135 [NGAP] TO 01df 01a1 127.0.1.1:38321 PDU session resource setup request
+        initiatingMessage: {
+          procedureCode id-PDUSessionResourceSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-PDUSessionResourceSetupListSUReq,
+                criticality reject,
+                value {
+                  {
+                    pDUSessionID 1,
+                    pDUSessionNAS-PDU '7E02974FA6C5637E00680100652E0122C211000901000631300101FF010606271004B71B5932290501C0A80202220101817900060120410101097B00188080210A0300000A810608080808000D0408080808001100251B0764656661756C74066D6E63303031066D636330303104677072731201'H,
+                    s-NSSAI {
+                      sST '01'H
+                    },
+                    pDUSessionResourceSetupRequestTransfer {
+                      protocolIEs {
+                        {
+                          id id-PDUSessionAggregateMaximumBitRate,
+                          criticality reject,
+                          value {
+                            pDUSessionAggregateMaximumBitRateDL 10000000000,
+                            pDUSessionAggregateMaximumBitRateUL 3000000000
+                          }
+                        },
+                        {
+                          id id-UL-NGU-UP-TNLInformation,
+                          criticality reject,
+                          value gTPTunnel: {
+                            transportLayerAddress '7F000164'H,
+                            gTP-TEID 'F4FEDE9A'H
+                          }
+                        },
+                        {
+                          id id-PDUSessionType,
+                          criticality reject,
+                          value ipv4
+                        },
+                        {
+                          id id-QosFlowSetupRequestList,
+                          criticality reject,
+                          value {
+                            {
+                              qosFlowIdentifier 1,
+                              qosFlowLevelQosParameters {
+                                qosCharacteristics nonDynamic5QI: {
+                                  fiveQI 9
+                                },
+                                allocationAndRetentionPriority {
+                                  priorityLevelARP 15,
+                                  pre-emptionCapability shall-not-trigger-pre-emption,
+                                  pre-emptionVulnerability not-pre-emptable
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                id id-UEAggregateMaximumBitRate,
+                criticality ignore,
+                value {
+                  uEAggregateMaximumBitRateDL 10000000000,
+                  uEAggregateMaximumBitRateUL 3000000000
+                }
+              }
+            }
+          }
+        }
+
+10:34:59.135 [IMS] FROM 1c NAS register ack
+10:34:59.145 [NGAP] FROM 01df 01a1 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E02BCB64127907E006701002B2E0223C1FFFF91B17B00208080211001000010810600000000830600000000000A00001000000D0000110012028125050470646E30'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:34:59.145 [NAS] UL 01df 5GMM: UL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0xbcb64127
+        Sequence number = 0x90
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x67 (UL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 2
+          Procedure transaction identity = 35
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x1 (IPv4)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 2
+        Request type = 0x1 (initial request)
+        DNN = "pdn0"
+10:34:59.145 [NAS] UL 01df 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 2
+        Procedure transaction identity = 35
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x1 (IPv4)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:59.145 [NAS] DL 01df 5GSM: PDU session establishment request
+        Protocol discriminator = 0x2e (5GS Session Management)
+        PDU session identity = 2
+        Procedure transaction identity = 35
+        Message type = 0xc1 (PDU session establishment request)
+        Integrity protection maximum data rate:
+          Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+          Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+        PDU session type = 0x1 (IPv4)
+        Always-on PDU session requested = 1
+        Extended protocol configuration options:
+          Ext = 1
+          Configuration protocol = 0
+          Protocol ID = 0x8021 (IPCP)
+          Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+          Protocol ID = 0x000a (IP address allocation via NAS signalling)
+          Data =
+          Protocol ID = 0x0010 (IPv4 Link MTU Request)
+          Data =
+          Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+          Data =
+          Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+          Data =
+10:34:59.145 [NAS] DL 01df 5GMM: DL NAS transport
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x84bef4f0
+        Sequence number = 0x64
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x68 (DL NAS transport)
+        Payload container type = 1 (N1 SM information)
+        Payload container:
+          Protocol discriminator = 0x2e (5GS Session Management)
+          PDU session identity = 2
+          Procedure transaction identity = 35
+          Message type = 0xc1 (PDU session establishment request)
+          Integrity protection maximum data rate:
+            Maximum data rate per UE for user-plane integrity protection for uplink = 0xff (Full data rate)
+            Maximum data rate per UE for user-plane integrity protection for downlink = 0xff (Full data rate)
+          PDU session type = 0x1 (IPv4)
+          Always-on PDU session requested = 1
+          Extended protocol configuration options:
+            Ext = 1
+            Configuration protocol = 0
+            Protocol ID = 0x8021 (IPCP)
+            Data = 01 00 00 10 81 06 00 00 00 00 83 06 00 00 00 00
+            Protocol ID = 0x000a (IP address allocation via NAS signalling)
+            Data =
+            Protocol ID = 0x0010 (IPv4 Link MTU Request)
+            Data =
+            Protocol ID = 0x000d (DNS Server IPv4 Address Request)
+            Data =
+            Protocol ID = 0x0011 (MS support of Local address in TFT indicator)
+            Data =
+        PDU session ID = 2
+        5GMM cause = 0x5b (DNN not supported or not subscribed in the slice)
+10:34:59.145 [NGAP] TO 01df 01a1 127.0.1.1:38321 Downlink NAS transport
+        initiatingMessage: {
+          procedureCode id-DownlinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E0284BEF4F0647E006801002B2E0223C1FFFF91B17B00208080211001000010810600000000830600000000000A00001000000D000011001202585B'H
+              }
+            }
+          }
+        }
+
+10:34:59.155 [NGAP] FROM 01df 01a1 127.0.1.1:38321 PDU session resource setup response
+        successfulOutcome: {
+          procedureCode id-PDUSessionResourceSetup,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 417
+              },
+              {
+                id id-PDUSessionResourceSetupListSURes,
+                criticality ignore,
+                value {
+                  {
+                    pDUSessionID 1,
+                    pDUSessionResourceSetupResponseTransfer {
+                      dLQosFlowPerTNLInformation {
+                        uPTransportLayerInformation gTPTunnel: {
+                          transportLayerAddress '7F000101'H,
+                          gTP-TEID 'FB7A95E5'H
+                        },
+                        associatedQosFlowList {
+                          {
+                            qosFlowIdentifier 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:35:01.030 [NGAP] FROM 01df 01a1 127.0.1.1:38321 Uplink NAS transport
+        initiatingMessage: {
+          procedureCode id-UplinkNASTransport,
+          criticality ignore,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality reject,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality reject,
+                value 417
+              },
+              {
+                id id-NAS-PDU,
+                criticality reject,
+                value '7E024C33FC18917E004509000BF200F110800101013DF333'H
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              }
+            }
+          }
+        }
+
+10:35:01.030 [NAS] UL 01df 5GMM: Deregistration request
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x2 (Integrity protected and ciphered)
+        Auth code = 0x4c33fc18
+        Sequence number = 0x91
+        Protocol discriminator = 0x7e (5GS Mobility Management)
+        Security header = 0x0 (Plain 5GS NAS message, not security protected)
+        Message type = 0x45 (Deregistration request)
+        Deregistration type = 0x9 (Switch off=1, Access type=3GPP access)
+        ngKSI:
+          TSC = 0
+          NAS key set identifier = 0
+        5GS mobile identity:
+          5G-GUTI
+            MCC = 001
+            MNC = 01 
+            AMF Region ID = 128
+            AMF Set ID = 4
+            AMF Pointer = 1
+            5G-TMSI = 0x013df333
+10:35:01.030 [NGAP] TO 01df 01a1 127.0.1.1:38321 UE context release command
+        initiatingMessage: {
+          procedureCode id-UEContextRelease,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-UE-NGAP-IDs,
+                criticality reject,
+                value uE-NGAP-ID-pair: {
+                  aMF-UE-NGAP-ID 479,
+                  rAN-UE-NGAP-ID 417
+                }
+              },
+              {
+                id id-Cause,
+                criticality ignore,
+                value nas: deregister
+              }
+            }
+          }
+        }
+
+10:35:01.030 [IMS] TO 1c NAS deregister
+10:35:01.031 [NGAP] FROM 01df 01a1 127.0.1.1:38321 UE context release complete
+        successfulOutcome: {
+          procedureCode id-UEContextRelease,
+          criticality reject,
+          value {
+            protocolIEs {
+              {
+                id id-AMF-UE-NGAP-ID,
+                criticality ignore,
+                value 479
+              },
+              {
+                id id-RAN-UE-NGAP-ID,
+                criticality ignore,
+                value 417
+              },
+              {
+                id id-UserLocationInformation,
+                criticality ignore,
+                value userLocationInformationNR: {
+                  nR-CGI {
+                    pLMNIdentity '00F110'H,
+                    nRCellIdentity '001234501'H
+                  },
+                  tAI {
+                    pLMNIdentity '00F110'H,
+                    tAC '000064'H
+                  }
+                }
+              },
+              {
+                id id-PDUSessionResourceListCxtRelCpl,
+                criticality reject,
+                value {
+                  {
+                    pDUSessionID 1
+                  }
+                }
+              }
+            }
+          }
+        }
+

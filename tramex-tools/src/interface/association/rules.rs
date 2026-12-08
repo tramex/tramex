@@ -7,7 +7,7 @@ use crate::interface::types::{Direction, SourceLog};
 
 /// Search window for the protocol rules (max number of traces searched in each
 /// direction for NAS→RRC / NGAP→NAS associations).
-pub const ASSOCIATION_SEARCH_WINDOW: usize = 10;
+pub const ASSOCIATION_SEARCH_WINDOW: usize = 24;
 
 /// Search window for the ToPhyRule (max number of traces between a higher-layer
 /// trace and the PHY trace that carries it). Must be >= the largest rule window_size.
@@ -621,36 +621,5 @@ impl AssociationRule for ToPhyRule {
             // DL: accept only a PDSCH (PDCCH/PUCCH/PRACH never carry higher-layer data).
             _ => phy.channel_type == PHYChannelType::PDSCH,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::missing_panics_doc)]
-    use super::*;
-    use crate::interface::association::TraceRelation;
-    use crate::interface::parser::parser_nas::NASInfos;
-    use crate::interface::parser::parser_rrc::RRCInfos;
-
-    fn trace(layer: Layer, additional_infos: AdditionalInfos, text: &[&str], binary: Option<Vec<u8>>) -> Trace {
-        Trace {
-            timestamp: 0,
-            layer,
-            direction: Direction::DL,
-            ue_id: None,
-            additional_infos,
-            text: Some(text.iter().map(|l| (*l).to_string()).collect()),
-            binary,
-            relation: TraceRelation::default(),
-        }
-    }
-
-    fn rrc_reconfiguration(text: &[&str]) -> Trace {
-        let infos = RRCInfos {
-            direction: Direction::DL,
-            canal: "DCCH-NR".to_string(),
-            canal_msg: "RRC reconfiguration".to_string(),
-        };
-        trace(Layer::RRC, AdditionalInfos::RRCInfos(infos), text, None)
     }
 }

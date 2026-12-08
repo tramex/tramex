@@ -152,6 +152,8 @@ impl Application {
             log::info!("Application: Synced metadata from source - Technology: {:?}", meta.technology);
             self.metadata = meta;
             self.association_rules.set_perspective(self.metadata.source.unwrap_or_default());
+            self.association_rules
+                .set_perspective(self.metadata.source.unwrap_or_default());
             self.event_bus.notify_metadata_changed(&self.metadata);
         }
 
@@ -426,6 +428,8 @@ impl Application {
         self.event_store.clear();
         self.metadata = FileMetadata::default();
         self.association_rules.set_perspective(self.metadata.source.unwrap_or_default());
+        self.association_rules
+            .set_perspective(self.metadata.source.unwrap_or_default());
         self.event_bus.notify_cleared();
     }
 
@@ -491,6 +495,8 @@ impl Application {
         log::info!("Application: Setting metadata - Technology: {:?}", metadata.technology);
         self.metadata = metadata;
         self.association_rules.set_perspective(self.metadata.source.unwrap_or_default());
+        self.association_rules
+            .set_perspective(self.metadata.source.unwrap_or_default());
         self.event_bus.notify_metadata_changed(&self.metadata);
     }
 
