@@ -1,6 +1,7 @@
 //! Interface module
 
 pub mod association;
+pub mod cell_state;
 pub mod coreset;
 pub mod functions;
 pub mod interface_file;
