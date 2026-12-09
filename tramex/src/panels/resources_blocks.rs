@@ -9,6 +9,7 @@ use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
 use crate::panels::NAVIGATE_REQUEST_ID;
 use crate::theme::ThemeColors;
 use egui::{Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use tramex_tools::interface::hfn::HfnTracker;
 use tramex_tools::interface::parser::parser_phy::{PHYChannelData, PHYChannelType, PHYInfos};
 use tramex_tools::{data::AdditionalInfos, data::Trace, errors::TramexError};
 
@@ -282,9 +283,9 @@ pub struct ResourceBlocks {
     #[serde(skip)]
     start_limit: (u32, u16, u8),
 
-    /// upper limit of received events (HFN.number.frame.slot)
+    /// HFN of the received events, tracked from the events in order
     #[serde(skip)]
-    end_limit: (u32, u16, u8),
+    hfn: HfnTracker,
 
     /// Currently focused event trace index (for highlight)
     #[serde(skip)]
@@ -326,7 +327,7 @@ impl ResourceBlocks {
             ssb_configs: Vec::new(),
             cell_size: 10.0,
             start_limit: (0, 0, 0),
-            end_limit: (0, 0, 0),
+            hfn: HfnTracker::default(),
             focused_trace_index: None,
             focused_phy_info: None,
             scroll_pending: false,
@@ -556,17 +557,18 @@ impl ResourceBlocks {
             .iter()
             .find(|e| e.phy_info.frame == phy.frame && e.phy_info.slot == phy.slot)
             .map(|e| e.hfn)
-            .unwrap_or(self.end_limit.0);
+            .unwrap_or(self.hfn.latest().0);
         Some((hfn as usize * frame_per_hfn + phy.frame as usize) * spf + phy.slot as usize)
     }
 
     /// Check if a slot is within the received event limits
     fn is_slot_within_limits(&self, hfn: u32, frame: u16, slot: u8) -> bool {
         // If limits not initialized (still at (0,0)), consider all slots valid
-        if self.start_limit == (0, 0, 0) && self.end_limit == (0, 0, 0) {
+        let end_limit = self.hfn.latest();
+        if self.start_limit == (0, 0, 0) && end_limit == (0, 0, 0) {
             return true;
         }
-        if (hfn, frame, slot) < self.start_limit || (hfn, frame, slot) > self.end_limit {
+        if (hfn, frame, slot) < self.start_limit || (hfn, frame, slot) > end_limit {
             return false;
         }
 
@@ -1319,45 +1321,15 @@ impl ResourceBlocks {
 
     /// Add a PHY event to the cache
     fn add_phy_event(&mut self, trace_index: usize, pdcch_cells: Vec<(u16, u16)>, phy_info: PHYInfos) {
-        let mut hfn = self.end_limit.0; // hyper frame number
         let frame = phy_info.frame;
         let slot = phy_info.slot;
         let spf = self.slots_per_frame();
         let frame_per_hfn = self.frame_per_hfn();
 
-        // Update limits
         if self.start_limit == (0, 0, 0) {
-            // First event ever
             self.start_limit = (0, frame, slot);
-            self.end_limit = (0, frame, slot);
         }
-        // Determine if this event extends our range forward or backward
-        // Compare using current HFN (will adjust if needed)
-        let candidate_pos = (frame, slot);
-
-        if candidate_pos > (self.end_limit.1, self.end_limit.2) {
-            // Event extends range backward (old event from earlier HFN)
-            // Check for anti-wrap
-            let end_frame = self.end_limit.1;
-            if frame > end_frame && (frame - end_frame) > 512 {
-                // This frame is much larger than start but position is earlier
-                // Means this is from a previous HFN
-                hfn = hfn.saturating_sub(1);
-            } else {
-                self.end_limit = (hfn, frame, slot);
-            }
-        } else if candidate_pos < (self.end_limit.1, self.end_limit.2) {
-            // Event extends the range forward
-            // Check for wrap
-            let end_frame = self.end_limit.1;
-            if frame < end_frame && (end_frame - frame) > 512 {
-                // Frame wrapped around (e.g., 1023 -> 0), increment HFN
-                hfn += 1;
-                self.end_limit = (hfn, frame, slot);
-            }
-        }
-
-        // println!("Updated limits: {:?}, {:?}", self.start_limit, self.end_limit);
+        let hfn = self.hfn.update(frame, slot);
 
         // Check if we already have this event (by trace_index)
         // if let Some(existing) = self.phy_events.iter_mut().find(|e| e.trace_index == trace_index) {
@@ -1413,7 +1385,7 @@ impl EventSubscriber for ResourceBlocks {
                         cce_index: Some(cce_index),
                         al: Some(al),
                         ..
-                    } => context.cell_state.pdcch_cells(event.ue_id, ss_id, cce_index, al.into()),
+                    } => context.cell_state.pdcch.cells(event.ue_id, ss_id, cce_index, al.into()),
                     _ => Vec::new(),
                 };
                 self.add_phy_event(index, pdcch_cells, phy_info.clone());
@@ -1448,7 +1420,7 @@ impl EventSubscriber for ResourceBlocks {
         self.clear_slots();
         self.ssb_configs.clear();
         self.start_limit = (0, 0, 0);
-        self.end_limit = (0, 0, 0);
+        self.hfn.reset();
         self.focused_trace_index = None;
         self.focused_phy_info = None;
         self.scroll_pending = false;

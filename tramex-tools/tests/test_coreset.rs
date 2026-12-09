@@ -20,13 +20,13 @@ fn rrc_setup_of_a_real_log_configures_ue_search_space() {
     let mut state = CellState::default();
 
     // Search space 2 is unknown until the RRC setup is applied: nothing is guessed
-    assert!(state.pdcch_cells(ue, 2, 4, 2).is_empty());
-    state.apply(setup);
+    assert!(state.pdcch.cells(ue, 2, 4, 2).is_empty());
+    state.apply(setup, 0);
     // CORESET2 is 48 PRBs, 1 symbol, non-interleaved: "ss_id=2 cce_index=4 al=2" -> CCEs 4-5 -> PRBs 24-35, symbol 0
     assert_eq!(
-        state.pdcch_cells(ue, 2, 4, 2),
+        state.pdcch.cells(ue, 2, 4, 2),
         (24..36).map(|prb| (prb, 0)).collect::<Vec<_>>()
     );
     // Another UE does not see this configuration
-    assert!(state.pdcch_cells(ue.map(|u| u + 1), 2, 4, 2).is_empty());
+    assert!(state.pdcch.cells(ue.map(|u| u + 1), 2, 4, 2).is_empty());
 }

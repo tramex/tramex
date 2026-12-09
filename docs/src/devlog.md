@@ -81,9 +81,14 @@ When a WebSocket connection is open, server messages enter a receive buffer. The
 
 Both interfaces serialize their input into the common trace model. File parsing starts in `file_handler`, with the indexed pre-scan and lazy parsing described above allowing traces to be located before their full payload is decoded.
 
+#### 1.2.4. State Tracking (`CellState`)
+
+On top of the parsed traces, `tramex-tools` provides `CellState` (`interface/cell_state/`): the configuration of the cell and its UEs, updated trace by trace in order and split in sections (`pdcch`, `rrc`, `bearers`, `identity`, `ran_config`). Each section owns its parsing and state machine; the ones panels navigate back in time also keep a `History<T>` by trace index. It uses the existing `Trace::parse_asn1_to_json()` for RRC messages and the file metadata (`FileMetadata`: PCI, `dl_mu`, `ssb_mu`, `coreset0_prb`, `coreset0_idx`) as the cell-wide input. The integration with the event system is described in section 6.10, and the PDCCH section in section 8.1.5.
+
 ### 1.3. Files Modified
 **New Files:**
 - `tramex-tools/src/interface/interface_file/file_index.rs`
+- `tramex-tools/src/interface/cell_state/` and `tramex-tools/src/interface/coreset.rs` (2026-12-09, see 1.2.4)
 
 **Modified Files:**
 - `tramex-tools/src/interface/interface_types.rs`
@@ -617,6 +622,7 @@ All logs use `log::info!()` so they'll be visible by default.
 #### Implementation Date
 2025-11-09 : Implementation
 2026-03-11 : Clean up the legacy system
+2026-12-09 : `CellState` shared by the panels (section 6.10)
 
 ### 6.0. Overview
 Refactored the application to use an event-driven architecture with the Observer pattern, replacing the legacy polling-based system with a reactive, notification-based approach.
@@ -628,6 +634,7 @@ Refactored the application to use an event-driven architecture with the Observer
 1. **Application Controller** - Central orchestrator
    - Owns `EventStore` (all event data)
    - Owns `EventBus` (notification dispatcher)
+   - Owns `CellState` (configuration tracked in trace order, see 6.10)
    - Owns `DataSource` (File/WebSocket I/O)
    - Coordinates event flow and navigation
 
@@ -654,8 +661,9 @@ Refactored the application to use an event-driven architecture with the Observer
 ```
 DataSource → Application.update()
           → EventStore.add_events()
+          → for each event: CellState.apply()
           → EventBus.notify_event_added()
-          → All panels' on_event_added()
+          → All panels' on_event_added()  (EventContext carries the CellState)
 ```
 
 **Navigation:**
@@ -777,6 +785,7 @@ impl EventSubscriber for Chronograph {
 - `tramex/src/event_system/file_source.rs` - File DataSource
 - `tramex/src/event_system/websocket_source.rs` - WebSocket DataSource
 - `tramex/src/event_system/integration.rs` - `create_application_with_panels()` factory
+- `tramex-tools/src/interface/cell_state/` - `CellState` sections (section 6.10)
 - `tramex/src/frontend.rs` - Integrated Application controller
 - `tramex/src/panels/*.rs` - All panels implement EventSubscriber
 
@@ -796,8 +805,61 @@ Removed legacy migration scaffolding:
 
 ### 6.9. Future Enhancements
 
-1. **Complete DataSource migration**: Replace `Handler` trait with `DataSource`, remove `Data` middleman
-2. **Advanced features**: Event filtering, search, bookmarks, export/import
+1. **Per-UE state sections**: RRC, bearers, identity and RAN config are global; only the PDCCH section is per UE (see 6.10)
+2. **Complete DataSource migration**: Replace `Handler` trait with `DataSource`, remove `Data` middleman
+3. **Advanced features**: Event filtering, search, bookmarks, export/import
+
+### 6.10. CellState: Configuration Tracked in Trace Order
+
+Implementation : 2026-12-09
+
+#### Problem
+
+Several panels each rebuilt the same kind of state on their own: the RRC state machine, the bearers, the NAS identity, the SIB fields and (for the Resource Blocks panel) the PDCCH configuration. Each kept its own history and binary search by trace index, and the RRC ASN.1 was parsed once per panel. These are properties of the cell and its UEs, not of one panel.
+
+#### Design
+
+`CellState` (`tramex-tools/src/interface/cell_state/`) is owned by `Application` and split in sections, one file each:
+
+| Section | Tracks | Navigation |
+|---------|--------|------------|
+| `pdcch` | CORESET0 + search space 0 (metadata), SIB1 common search spaces, per-UE RRC `pdcch-Config` | Resolved when the event is added (section 8.2.4) |
+| `rrc` | Idle / inactive / connected state machine per technology, with the shortcut for sessions observed mid-way | `History<RrcStatus>` |
+| `bearers` | SRB / DRB state machines | `History<Bearers>` |
+| `identity` | NAS identity (GUTI, PDU session, QoS rules, TAI) | `History<NasIdentity>` |
+| `ran_config` | SIB1/2/3 fields (configurable field mappings) and NSSAI | `History<RanConfig>` |
+
+`History<T>` stores values by trace index: `push(index, value)` (ordered; same index replaces, older index ignored), `at(index)` (value in force: last entry at or before), `latest()` and `changed_at(index)` (the trace itself changed the value, used for the arrows). Sections that do not change on a given trace push nothing, so repeated SIB broadcasts add no entry.
+
+#### Data flow
+
+```
+Application.update()
+  -> metadata change: cell_state.set_metadata()   (resets the sections, seeds CORESET0 and the technology)
+  -> EventStore.add_events()
+  -> for each new event, in order:
+       cell_state.apply(event, index)             (advances every section)
+       EventBus.notify_event_added(event, index, &EventContext { cell_state, .. })
+  -> navigation: EventBus.notify_event_focused(.., &EventContext { cell_state, .. })
+```
+
+- `EventContext` has a `cell_state` field. The state is advanced **one event at a time**, so during `on_event_added` a panel sees the configuration in force at that event, and during `on_event_focused` it can query any earlier point through the histories.
+- `Application` resets the state in `clear_all` and on metadata change.
+- Panels keep only display fields and a snapshot for the focused index: RRC Status, Bearer Status, Identity and RAN Config (`bst_config.rs`) no longer parse or keep histories. The Resource Blocks panel resolves PDCCH cells from `cell_state.pdcch`.
+
+#### Behaviour notes
+
+- Before the first change of a section the empty / idle state is shown (previously the panels kept a stale value from a later event when navigating backward).
+- Identity and RAN config now follow the focused index; they used to persist after a navigation.
+- The sections are global except `pdcch`, which is per UE (`ue_id`).
+
+#### Files
+
+- `tramex-tools/src/interface/cell_state/mod.rs` - `CellState`, `History`
+- `tramex-tools/src/interface/cell_state/{pdcch,rrc,bearers,identity,ran_config}.rs` - Sections
+- `tramex-tools/src/interface/coreset.rs` - CORESET / search space model used by the `pdcch` section
+- `tramex/src/event_system/{application,event_bus}.rs` - Ownership, `EventContext::cell_state`, per-event update
+- `tramex/src/panels/{rrc_status,bearer_status,identity,bst_config,resources_blocks}.rs` - Panels reading the state
 
 ---
 
@@ -1169,6 +1231,7 @@ There is no particular reason for this difference. Both orders are valid. The va
 #### Implementation Timeline
 - **v1.0**: 2025-02-11 - Initial grid visualization
 - **v2.0**: 2025-02-28 - HFN support, view modes, performance optimizations
+- **v3.0**: 2026-12-09 - PDCCH placement from CORESET0 and RRC search spaces (section 8.1.5), reversed PRB axis (PRB 0 at the bottom), slots per subframe from `dl_mu`
 
 #### Overview
 A visual resource grid panel displaying 5G NR Physical Resource Block (PRB) allocations over time. Renders a scrollable matrix of **PRBs (y-axis) × Time (x-axis)** with two view modes: Symbol-level (detailed) and Slot-level (aggregated).
@@ -1229,6 +1292,42 @@ From there we can extract information to help us fill the grid :
 | PRB | `prb=15:21` | PRBs 15 → 35 |
 | Symbol | `symb=2` | Symbol 2 → 2 |
 | SFN | `period=20` | Every 20ms (2 frames) |
+
+#### 8.1.5. PDCCH and CORESET
+
+A PDCCH line carries no PRB or symbol information:
+
+```10:34:51.305 [PHY] DL 019f 01 479f   204.5 PDCCH: ss_id=2 cce_index=14 al=2 dci=0_1 k2=4 ...```
+
+| Field | Meaning |
+|-------|---------|
+| `ss_id=2` | `searchSpaceId` (the 3GPP id): which search space the UE monitored |
+| `cce_index=14` | First CCE of the PDCCH |
+| `al=2` | Aggregation level: the PDCCH uses `al` CCEs (here 14-15) |
+
+The location is derived from the radio configuration, in two steps:
+
+- A **CORESET** defines *where* PDCCHs can sit: a set of PRBs (not necessarily contiguous) over 1 to 3 symbols, and how CCEs map onto them (non-interleaved, or interleaved with REG bundle size L, interleaver size R and shift).
+- A **search space** defines *when* the UE looks (first monitored symbol, from `monitoringSymbolsWithinSlot`) and points to a CORESET by id.
+
+**Units:** a REG is 1 PRB x 1 symbol, a CCE is 6 REGs, REGs are numbered time-first (across the symbols of a PRB, then the next PRB). A CCE maps to REG bundles (bundle `x` lands on `f(x) = x` if non-interleaved, or `(r*C + c + n_shift) mod N_bundles` with `x = c*R + r` if interleaved), and bundle REGs land on `prbs[reg / n_symb]`, symbol `first_symb + reg % n_symb`.
+
+**Where the configuration comes from:**
+
+| Source | Gives | Used for |
+|--------|-------|----------|
+| File header (`coreset0_prb`, `coreset0_idx`, `pci`, `ssb_mu`, `dl_mu`) | **CORESET0** (MIB): PRBs, duration from TS 38.213 Tables 13-1 / 13-4 (the table PRB count must match `coreset0_prb`), always interleaved with L=6, R=2, shift=PCI | `ss_id=0` (SIB1 scheduling), and any search space pointing to CORESET 0 |
+| SIB1 (`pdcch-ConfigCommon`) | Common search spaces (e.g. id 1 -> CORESET0), initial BWP start from `locationAndBandwidth` (RIV, N=275) | Random access, paging, other system information |
+| RRC setup / reconfiguration (`pdcch-Config`) | `controlResourceSetToAddModList` (bitmap of 6-PRB groups from the BWP start, duration, mapping), `searchSpacesToAddModList`, release lists | UE-specific search spaces (DCI 0_1 / 1_1) |
+
+Example (`gnb-test-1.log`): `ss_id=2` -> CORESET 2 = 8 groups of 6 PRBs = 48 PRBs, 1 symbol, non-interleaved, so `cce_index=4 al=2` -> CCEs 4-5 -> PRBs 24-35, symbol 0.
+
+**Rules:**
+- Search space 0 is always CORESET0; its first symbol is assumed to be 0 (the real value comes from the `searchSpaceZero` table).
+- An RRC setup starts a new per-UE configuration, a reconfiguration is applied as a delta (add/modify by id, remove on release). `Need M` fields absent in a modification keep their previous value.
+- A search space or CORESET not (yet) configured is left unpainted.
+
+**Limitations:** only the first `pdcch-Config` of a message is used (initial BWP, no BWP switching); PRB 0 of the grid is assumed to be the carrier start (`offsetToCarrier = 0` in the traces); only SSB/PDCCH with the same subcarrier spacing are supported for CORESET0; exports starting mid-session have no SIB1 or RRC setup, so their search spaces 1 and 2 stay unpainted; a UE RRC setup parsed before any SIB1 uses a BWP start of 0.
 
 ### 8.2. Architecture Principles
 
@@ -1348,6 +1447,26 @@ if frame > end_frame && (frame - end_frame) > 512 { // Anti-wrapped: 0 -> 1023
     hfn = hfn.saturating_sub(1); // HFN -= 1
 }
 ```
+
+#### 8.2.4. PDCCH Resolution
+
+PDCCH events are resolved **when they are added**, not when the grid is drawn:
+
+```rust
+fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
+    // The context holds the configuration in force at this event
+    let pdcch_cells = match phy_info.channel_data {
+        PHYChannelData::Pdcch { ss_id: Some(ss_id), cce_index: Some(cce), al: Some(al), .. } =>
+            context.cell_state.pdcch.cells(event.ue_id, ss_id, cce, al.into()),
+        _ => Vec::new(),
+    };
+    self.add_phy_event(index, pdcch_cells, phy_info.clone());
+}
+```
+
+- Events are notified in trace order and the `CellState` is advanced one event at a time (section 6.10), so the panel needs no RRC history of its own.
+- `populate_grid_from_cache` only paints the cached `(PRB, symbol)` cells. An unresolved PDCCH (empty list) is **not painted**, never guessed.
+- The tooltip of a PDCCH shows the search space, the CCE range and the aggregation level (a PDCCH has no `prb_length`).
 
 ### 8.3. Data Structures
 
@@ -1524,6 +1643,9 @@ response.on_hover_ui(|ui| {
 
 - `tramex/src/panels/resources_blocks.rs` - Panel implementation
 - `tramex-tools/src/interface/layer.rs` - PHY layer visibility (default: on)
+- `tramex-tools/src/interface/coreset.rs` - `Coreset` (CORESET0 and RRC CORESETs), `PdcchConfig`, CCE-to-PRB mapping
+- `tramex-tools/src/interface/cell_state/pdcch.rs` - `PdcchSection`: search spaces / CORESETs in force (MIB, SIB1, RRC)
+- `tramex-tools/tests/test_coreset.rs` - End-to-end test of the RRC setup of `gnb-test-1.log`
 
 ### 8.7. Usage
 
@@ -2126,11 +2248,11 @@ Implementation : 23/10/2026
 
 ### 14.1. Overview
 
-The Bearer Status panel (`tramex/src/panels/bearer_status.rs`, **RRC** group) shows the signaling (SRB) and traffic (DRB) radio bearers of the BST as two state machines. It follows the design of the RRC Status panel:
+The Bearer Status panel (`tramex/src/panels/bearer_status.rs`, **RRC** group) shows the signaling (SRB) and traffic (DRB) radio bearers of the BST as two state machines. Since 2026-12-09 the state machines live in the `bearers` section of the `CellState` (see section 6.10); the panel only displays them:
 
-- `process_event` advances a *build* state (`build_srb`, `build_drb`) on each added event and appends a `StateChange { index, srb, drb }` to `state_history` when a message affects the bearers.
-- `refresh_display` is the single writer of the displayed state: it binary-searches `state_history` for the last change at or before the focused index, so navigating backward restores the right state.
-- The BASE STATION / USER EQUIPMENT arrows light up only when the focused message is itself a state change.
+- `BearerSection::apply` (`tramex-tools/src/interface/cell_state/bearers.rs`) advances the running state on each added event and records it in a `History<Bearers>` when a message affects the bearers.
+- `refresh_display` is the single writer of the displayed state: it looks up `history.at(focused_index)`, so navigating backward restores the right state.
+- The BASE STATION / USER EQUIPMENT arrows light up only when the focused message is itself a state change (`history.changed_at(index)`).
 
 ### 14.2. Transitions
 
@@ -2150,7 +2272,8 @@ Transitions are declared in the `TRANSITIONS` table (`BearerTransition { message
 ### 14.3. Files Changed
 
 **New Files:**
-- `tramex/src/panels/bearer_status.rs` — Panel implementation and tests
+- `tramex/src/panels/bearer_status.rs` — Panel implementation
+- `tramex-tools/src/interface/cell_state/bearers.rs` — State machine, transitions and tests (moved from the panel)
 
 **Modified Files:**
 - `tramex/src/panels/mod.rs` — Registered `bearer_status` module

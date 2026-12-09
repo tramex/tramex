@@ -10,6 +10,7 @@ use egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 use tramex_tools::{
     data::{AdditionalInfos, Trace},
     errors::TramexError,
+    interface::hfn::HfnTracker,
     interface::layer::Layer,
     interface::parser::parser_phy::{PHYChannelData, PHYChannelType},
     interface::types::Direction,
@@ -178,13 +179,9 @@ pub struct HarqPanel {
     /// Flag to scroll to current arrow on next frame
     should_scroll: bool,
 
-    /// HFN tracking: (hfn, frame, slot) of the latest event seen
+    /// HFN of the arrows, tracked from the events in order
     #[serde(skip)]
-    end_limit: (u32, u16, u8),
-
-    /// Whether we have received any event yet
-    #[serde(skip)]
-    has_first_event: bool,
+    hfn: HfnTracker,
 
     /// HARQ process id currently used to filter the timeline (None = show all).
     /// Toggled by clicking a HARQ id in the legend.
@@ -209,45 +206,10 @@ impl HarqPanel {
             related_phy: None,
             arrows: Vec::new(),
             should_scroll: false,
-            end_limit: (0, 0, 0),
-            has_first_event: false,
+            hfn: HfnTracker::default(),
             filter_harq: None,
             max_arrows: DEFAULT_MAX_ARROWS,
         }
-    }
-
-    /// Compute the HFN for a new event, handling frame wraparound (0..1023)
-    fn compute_hfn(&mut self, frame: u16, slot: u8) -> u32 {
-        if !self.has_first_event {
-            self.has_first_event = true;
-            self.end_limit = (0, frame, slot);
-            return 0;
-        }
-
-        let mut hfn = self.end_limit.0;
-        let candidate_pos = (frame, slot);
-        let end_pos = (self.end_limit.1, self.end_limit.2);
-
-        if candidate_pos > end_pos {
-            // Candidate is numerically ahead of end_limit
-            // Check for anti-wrap: frame jumped far ahead → actually from previous HFN
-            let end_frame = self.end_limit.1;
-            if frame > end_frame && (frame - end_frame) > 512 {
-                hfn = hfn.saturating_sub(1);
-            } else {
-                self.end_limit = (hfn, frame, slot);
-            }
-        } else if candidate_pos < end_pos {
-            // Candidate is numerically behind end_limit
-            // Check for wrap: frame went from ~1023 to ~0 → new HFN
-            let end_frame = self.end_limit.1;
-            if frame < end_frame && (end_frame - frame) > 512 {
-                hfn += 1;
-                self.end_limit = (hfn, frame, slot);
-            }
-        }
-
-        hfn
     }
 
     /// Trace index range currently held in the arrow buffer
@@ -293,10 +255,9 @@ impl HarqPanel {
         }
 
         // Recompute HFNs sequentially over the new window
-        self.has_first_event = false;
-        self.end_limit = (0, 0, 0);
+        self.hfn.reset();
         for arrow in arrows.iter_mut() {
-            arrow.hfn = self.compute_hfn(arrow.frame, arrow.slot);
+            arrow.hfn = self.hfn.update(arrow.frame, arrow.slot);
         }
         arrows.sort_by_key(|a| (a.hfn, a.frame, a.slot));
 
@@ -532,8 +493,7 @@ impl EventSubscriber for HarqPanel {
                 return;
             }
 
-            // Compute HFN for this arrow using anti-wrap logic
-            arrow.hfn = self.compute_hfn(arrow.frame, arrow.slot);
+            arrow.hfn = self.hfn.update(arrow.frame, arrow.slot);
 
             // Insert sorted by (hfn, frame, slot)
             let key: SfnKey = (arrow.hfn, arrow.frame, arrow.slot);
@@ -593,8 +553,7 @@ impl EventSubscriber for HarqPanel {
         self.current_index = 0;
         self.related_phy = None;
         self.should_scroll = false;
-        self.end_limit = (0, 0, 0);
-        self.has_first_event = false;
+        self.hfn.reset();
     }
 
     fn set_parameters(&mut self, params: &crate::parameters::Parameters) {

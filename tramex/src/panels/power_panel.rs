@@ -15,6 +15,7 @@ use egui::{self, Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, St
 use tramex_tools::{
     data::{AdditionalInfos, Trace},
     errors::TramexError,
+    interface::hfn::HfnTracker,
     interface::parser::parser_phy::{PHYChannelData, PHYChannelType, UlMeasurements},
 };
 
@@ -171,13 +172,9 @@ pub struct PowerPanel {
     #[serde(skip)]
     focused_trace_index: Option<usize>,
 
-    /// HFN tracking: (hfn, frame, slot) of the latest event seen
+    /// HFN of the samples, tracked from the events in order
     #[serde(skip)]
-    end_limit: (u32, u16, u8),
-
-    /// Whether we have received any event yet
-    #[serde(skip)]
-    has_first_event: bool,
+    hfn: HfnTracker,
 
     /// Sub-slot drag remainder, so slow drags still pan
     #[serde(skip)]
@@ -200,8 +197,7 @@ impl PowerPanel {
             show_pusch: true,
             show_pucch: true,
             focused_trace_index: None,
-            end_limit: (0, 0, 0),
-            has_first_event: false,
+            hfn: HfnTracker::default(),
             drag_remainder: 0.0,
         }
     }
@@ -211,35 +207,6 @@ impl PowerPanel {
         self.window_frames.max(1) as usize * SLOTS_PER_FRAME
     }
 
-    /// Compute the HFN for a new event, handling frame wraparound (0..1023)
-    fn compute_hfn(&mut self, frame: u16, slot: u8) -> u32 {
-        if !self.has_first_event {
-            self.has_first_event = true;
-            self.end_limit = (0, frame, slot);
-            return 0;
-        }
-
-        let mut hfn = self.end_limit.0;
-        let candidate_pos = (frame, slot);
-        let end_pos = (self.end_limit.1, self.end_limit.2);
-        let end_frame = self.end_limit.1;
-
-        if candidate_pos > end_pos {
-            // Numerically ahead: either newer, or from the previous HFN (anti-wrap)
-            if frame > end_frame && (frame - end_frame) > 512 {
-                hfn = hfn.saturating_sub(1);
-            } else {
-                self.end_limit = (hfn, frame, slot);
-            }
-        } else if candidate_pos < end_pos && frame < end_frame && (end_frame - frame) > 512 {
-            // Frame wrapped around (e.g. 1023 -> 0): new HFN
-            hfn += 1;
-            self.end_limit = (hfn, frame, slot);
-        }
-
-        hfn
-    }
-
     /// Best-effort HFN for a focused PHY event that may not be a sample itself
     fn hfn_for(&self, trace_index: usize, frame: u16, slot: u8) -> u32 {
         self.samples
@@ -247,7 +214,7 @@ impl PowerPanel {
             .find(|s| s.trace_index == trace_index)
             .or_else(|| self.samples.iter().find(|s| s.frame == frame && s.slot == slot))
             .or_else(|| self.samples.iter().min_by_key(|s| s.trace_index.abs_diff(trace_index)))
-            .map_or(self.end_limit.0, |s| s.hfn)
+            .map_or(self.hfn.latest().0, |s| s.hfn)
     }
 
     /// Center the X window on an absolute slot index
@@ -554,7 +521,7 @@ impl EventSubscriber for PowerPanel {
         let Some(mut sample) = PowerSample::from_trace(event, index) else {
             return;
         };
-        sample.hfn = self.compute_hfn(sample.frame, sample.slot);
+        sample.hfn = self.hfn.update(sample.frame, sample.slot);
         let key = sample.global_slot();
         let pos = self.samples.partition_point(|s| s.global_slot() <= key);
         self.samples.insert(pos, sample);
@@ -586,8 +553,7 @@ impl EventSubscriber for PowerPanel {
         self.samples.clear();
         self.start_slot = 0;
         self.focused_trace_index = None;
-        self.end_limit = (0, 0, 0);
-        self.has_first_event = false;
+        self.hfn.reset();
         self.drag_remainder = 0.0;
     }
 

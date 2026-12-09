@@ -209,7 +209,7 @@ impl Application {
             let Some(event) = self.event_store.events().get(index) else {
                 continue;
             };
-            self.cell_state.apply(event);
+            self.cell_state.apply(event, index);
             let context = EventContext {
                 all_events: self.event_store.events(),
                 current_index: self.event_store.current_index(),

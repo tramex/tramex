@@ -1,49 +1,38 @@
-//! Cell and UE configuration tracked while traces are replayed in order.
-//!
-//! The state is updated trace by trace, so at any point it is the configuration in force for the
-//! trace being processed: consumers resolve what they need when an event is added, no history needed.
+//! PDCCH section: CORESETs and search spaces from the MIB (metadata), SIB1 and RRC setup / reconfiguration
 
 use crate::data::{AdditionalInfos, Trace};
 use crate::interface::coreset::{Coreset, PdcchConfig, initial_bwp_start};
 use crate::interface::parse_config::FileMetadata;
 use std::collections::HashMap;
 
-/// Cell-wide configuration (MIB, SIB1) and per-UE configuration (RRC setup / reconfiguration)
+/// Cell-wide PDCCH configuration (MIB, SIB1) and per-UE configuration (RRC setup / reconfiguration)
 #[derive(Debug, Clone, Default)]
-pub struct CellState {
+pub struct PdcchSection {
     /// PCI: default interleaver shift of RRC-configured CORESETs
     pci: Option<u16>,
     /// First PRB of the initial DL BWP, from SIB1
     bwp_start: u16,
     /// Cell-wide PDCCH configuration, seeded with search space 0 / CORESET0 from the MIB
-    cell_pdcch: PdcchConfig,
+    cell: PdcchConfig,
     /// True once a SIB1 has been applied (it is broadcast repeatedly and rarely changes)
     sib1_seen: bool,
     /// Per-UE PDCCH configuration, overriding the cell-wide one
-    ue_pdcch: HashMap<u64, PdcchConfig>,
+    ue: HashMap<u64, PdcchConfig>,
 }
 
-impl CellState {
-    /// Reset the state from the file metadata: CORESET0 and search space 0 come from the MIB
+impl PdcchSection {
+    /// Seed the section from the file metadata: CORESET0 and search space 0 come from the MIB
     pub fn set_metadata(&mut self, metadata: &FileMetadata) {
-        *self = Self {
-            pci: metadata.pci,
-            ..Self::default()
-        };
+        self.pci = metadata.pci;
         if let Some(coreset0) = Coreset::coreset0(metadata) {
             // Search space 0 always uses CORESET0; its first symbol is assumed to be 0
             // (the real value comes from the searchSpaceZero table)
-            self.cell_pdcch.search_spaces.insert(0, (0, 0));
-            self.cell_pdcch.coresets.insert(0, coreset0);
+            self.cell.search_spaces.insert(0, (0, 0));
+            self.cell.coresets.insert(0, coreset0);
         }
     }
 
-    /// Forget everything
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-
-    /// Update the state with a trace. Must be called on traces in order.
+    /// Update the section with a trace. Must be called on traces in order.
     pub fn apply(&mut self, trace: &Trace) {
         let AdditionalInfos::RRCInfos(rrc) = &trace.additional_infos else {
             return;
@@ -60,10 +49,10 @@ impl CellState {
         if is_sib1 {
             self.sib1_seen = true;
             self.bwp_start = initial_bwp_start(&json).unwrap_or(0);
-            self.cell_pdcch.apply_rrc(&json, self.bwp_start, self.pci);
+            self.cell.apply_rrc(&json, self.bwp_start, self.pci);
         } else if let Some(ue) = trace.ue_id {
             // RRC setup starts a new configuration; a reconfiguration is a delta on the current one
-            let cfg = self.ue_pdcch.entry(ue).or_default();
+            let cfg = self.ue.entry(ue).or_default();
             if is_setup {
                 *cfg = PdcchConfig::default();
             }
@@ -73,9 +62,9 @@ impl CellState {
 
     /// (PRB, symbol) cells of a PDCCH, or empty if its search space or CORESET is unknown
     /// (unknown configurations are never guessed)
-    pub fn pdcch_cells(&self, ue_id: Option<u64>, ss_id: u8, cce_index: u16, al: u16) -> Vec<(u16, u16)> {
-        let ue = ue_id.and_then(|ue| self.ue_pdcch.get(&ue));
-        let configs = [ue, Some(&self.cell_pdcch)];
+    pub fn cells(&self, ue_id: Option<u64>, ss_id: u8, cce_index: u16, al: u16) -> Vec<(u16, u16)> {
+        let ue = ue_id.and_then(|ue| self.ue.get(&ue));
+        let configs = [ue, Some(&self.cell)];
         let Some(&(coreset_id, first_symb)) = configs.iter().flatten().find_map(|c| c.search_spaces.get(&ss_id)) else {
             return Vec::new();
         };
@@ -94,8 +83,8 @@ mod tests {
 
     #[test]
     fn search_space_0_comes_from_the_mib_metadata() {
-        let mut state = CellState::default();
-        assert!(state.pdcch_cells(None, 0, 0, 4).is_empty());
+        let mut state = PdcchSection::default();
+        assert!(state.cells(None, 0, 0, 4).is_empty());
         // gnb-64.log: coreset0_prb=0:48 idx=10 pci=200, "ss_id=0 cce_index=0 al=4"
         state.set_metadata(&FileMetadata {
             pci: Some(200),
@@ -105,12 +94,10 @@ mod tests {
             coreset0_idx: Some(10),
             ..Default::default()
         });
-        let prbs: Vec<u16> = state.pdcch_cells(None, 0, 0, 4).iter().map(|&(prb, _)| prb).collect();
+        let prbs: Vec<u16> = state.cells(None, 0, 0, 4).iter().map(|&(prb, _)| prb).collect();
         let expected: Vec<u16> = [0..6, 24..30, 6..12, 30..36].into_iter().flatten().collect();
         assert_eq!(prbs, expected);
         // Unknown search spaces are not painted
-        assert!(state.pdcch_cells(None, 2, 0, 4).is_empty());
-        state.clear();
-        assert!(state.pdcch_cells(None, 0, 0, 4).is_empty());
+        assert!(state.cells(None, 2, 0, 4).is_empty());
     }
 }
