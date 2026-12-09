@@ -72,6 +72,7 @@ mod tests {
                     ndi,
                     rv_idx,
                     harq_feedback_timing,
+                    ..
                 } => {
                     assert_eq!(dci, "0_1");
                     assert_eq!(*harq_process, Some(0));

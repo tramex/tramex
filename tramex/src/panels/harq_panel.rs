@@ -102,9 +102,6 @@ impl HarqArrow {
                 ..
             } => {
                 // Skip PDCCH without harq_process (e.g. DCI 1_0 for SIB)
-                if harq_process.is_none() {
-                    return None;
-                }
                 let label = format!(
                     "{}:{} PDCCH dci={} ndi={} rv_idx={}",
                     phy.frame,

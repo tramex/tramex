@@ -319,8 +319,7 @@ impl AssociationRule for NasToRrcRule {
     }
 
     fn applies_to(&self, source: &Trace) -> bool {
-        source.layer == self.source_layer() && 
-        message_allowed(source, self.valid_source_messages())
+        source.layer == self.source_layer() && message_allowed(source, self.valid_source_messages())
     }
 
     fn matches(&self, trace: &Trace, candidate: &Trace) -> bool {
@@ -345,10 +344,13 @@ impl AssociationRule for NasToRrcRule {
 
         // Compare first N bytes with each dedicated NAS message carried by the RRC trace
         // We only match the first 14 bytes because the rest may differ due to ciphering
-        let found = self.extract_rrc_dedicated_nas_binaries(rrc_trace).iter().any(|rrc_nas_binary| {
-            let match_len = self.byte_match_length.min(nas_binary.len()).min(rrc_nas_binary.len());
-            match_len > 0 && nas_binary[..match_len] == rrc_nas_binary[..match_len]
-        });
+        let found = self
+            .extract_rrc_dedicated_nas_binaries(rrc_trace)
+            .iter()
+            .any(|rrc_nas_binary| {
+                let match_len = self.byte_match_length.min(nas_binary.len()).min(rrc_nas_binary.len());
+                match_len > 0 && nas_binary[..match_len] == rrc_nas_binary[..match_len]
+            });
         if found {
             log::debug!("NAS to RRC match found");
         }
@@ -376,11 +378,7 @@ impl NgapToNasRule {
         Self {
             search_window: ASSOCIATION_SEARCH_WINDOW,
             byte_match_length: 14, // Match first 14 bytes (does not need full match due to ciphering)
-            valid_ngap_messages: &[
-                "initial ue message",
-                "downlink nas transport",
-                "uplink nas transport",
-            ], // NGAP messages that can carry NAS
+            valid_ngap_messages: &["initial ue message", "downlink nas transport", "uplink nas transport"], // NGAP messages that can carry NAS
             valid_nas_messages: &[
                 "service request",
                 "registration accept",
@@ -485,11 +483,9 @@ impl AssociationRule for NgapToNasRule {
     }
 
     fn applies_to(&self, source: &Trace) -> bool {
-        source.layer == self.source_layer() && 
-        message_allowed(source, self.valid_source_messages())
+        source.layer == self.source_layer() && message_allowed(source, self.valid_source_messages())
     }
 
-    
     fn matches(&self, trace: &Trace, candidate: &Trace) -> bool {
         // trace is NGAP (source), candidate is NAS (target)
         if trace.layer != self.source_layer()

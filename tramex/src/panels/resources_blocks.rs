@@ -9,7 +9,8 @@ use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
 use crate::panels::NAVIGATE_REQUEST_ID;
 use crate::theme::ThemeColors;
 use egui::{Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
-use tramex_tools::interface::parser::parser_phy::PHYInfos;
+use tramex_tools::interface::coreset::Coreset0;
+use tramex_tools::interface::parser::parser_phy::{PHYChannelData, PHYChannelType, PHYInfos};
 use tramex_tools::{data::AdditionalInfos, data::Trace, errors::TramexError};
 
 /// Number of PRBs (rows) - typical 5G NR bandwidth
@@ -273,6 +274,10 @@ pub struct ResourceBlocks {
     #[serde(skip)]
     ssb_configs: Vec<SsbConfig>,
 
+    /// CORESET0 from metadata, used to place search-space-0 PDCCHs
+    #[serde(skip)]
+    coreset0: Option<Coreset0>,
+
     /// Cell size for rendering
     cell_size: f32,
 
@@ -322,6 +327,7 @@ impl ResourceBlocks {
             slots: Vec::new(),
             phy_events: Vec::new(),
             ssb_configs: Vec::new(),
+            coreset0: None,
             cell_size: 10.0,
             start_limit: (0, 0, 0),
             end_limit: (0, 0, 0),
@@ -501,6 +507,7 @@ impl ResourceBlocks {
         }
 
         let end_slot = self.start_slot + self.slots.len();
+        let coreset0 = self.coreset0;
 
         for event in &self.phy_events {
             let phy = &event.phy_info;
@@ -515,6 +522,21 @@ impl ResourceBlocks {
 
             let slot_idx = event_global_slot - self.start_slot;
             let slot = &mut self.slots[slot_idx];
+
+            // PDCCH: only search space 0 is placed, since it always lives in CORESET0.
+            // Other search spaces need their CORESET from RRC (future feature).
+            if let PHYChannelData::Pdcch {
+                ss_id: Some(0),
+                cce_index: Some(cce_index),
+                al: Some(al),
+                ..
+            } = phy.channel_data
+            {
+                for (prb, symb) in coreset0.iter().flat_map(|cs| cs.pdcch_cells(cce_index, al.into())) {
+                    slot.set(prb.into(), symb.into(), ResourceType::Pdcch, Some(event.trace_index));
+                }
+                continue;
+            }
 
             // Map PHY channel to resource type
             let resource_type = match phy.channel_type {
@@ -1012,10 +1034,28 @@ impl ResourceBlocks {
                                 tramex_tools::interface::parser::parser_phy::PHYChannelType::PRACH => {
                                     "PRACH (Random Access)"
                                 }
+                                PHYChannelType::PDCCH => "PDCCH (DL Control)",
                                 _ => "Unknown",
                             };
 
-                            if self.view_mode == ViewMode::Symbol {
+                            if let PHYChannelData::Pdcch {
+                                ss_id: Some(ss_id),
+                                cce_index: Some(cce),
+                                al: Some(al),
+                                ..
+                            } = phy.channel_data
+                            {
+                                ui.label(format!(
+                                    "{}\nFrame {} | Slot {}\nSearch space {} | CCE {}-{} (AL {})",
+                                    channel_name,
+                                    phy.frame,
+                                    phy.slot,
+                                    ss_id,
+                                    cce,
+                                    (cce + u16::from(al)).saturating_sub(1),
+                                    al
+                                ));
+                            } else if self.view_mode == ViewMode::Symbol {
                                 ui.label(format!(
                                     "{}\nFrame {} | SubFrame {} | Slot {}\nPRB: {}-{} \nSymbols: {}-{}",
                                     channel_name,
@@ -1375,6 +1415,7 @@ impl EventSubscriber for ResourceBlocks {
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PUSCH
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PUCCH
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PRACH
+                    | tramex_tools::interface::parser::parser_phy::PHYChannelType::PDCCH
             ) {
                 self.add_phy_event(index, phy_info.clone());
             }
@@ -1414,6 +1455,7 @@ impl EventSubscriber for ResourceBlocks {
         self.scroll_pending = false;
         self.num_prbs = DEFAULT_NUM_PRBS;
         self.slots_per_subframe = DEFAULT_SLOTS_PER_SUBFRAME;
+        self.coreset0 = None;
         self.start_slot = 0;
     }
 
@@ -1426,6 +1468,7 @@ impl EventSubscriber for ResourceBlocks {
             .and_then(|mu| 1u8.checked_shl(u32::from(mu))) // = 2**dl_mu
             .filter(|slots| slots.checked_mul(DEFAULT_SUBFRAME_PER_FRAME as u8).is_some())
             .unwrap_or(DEFAULT_SLOTS_PER_SUBFRAME);
+        self.coreset0 = Coreset0::from_metadata(metadata);
         self.needs_rebuild = true;
         self.update_ssb_config_from_metadata(&metadata.ssb_info);
     }

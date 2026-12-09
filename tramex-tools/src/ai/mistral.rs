@@ -193,11 +193,11 @@ impl AIConnector for MistralConnector {
             .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
             .collect::<Vec<_>>()
             .join("\n");
-        if text.is_empty() { 
+        if text.is_empty() {
             log::error!("Mistral API error: {json}");
-            Err(unexpected()) 
-        } else { 
-            Ok(text) 
+            Err(unexpected())
+        } else {
+            Ok(text)
         }
     }
 }

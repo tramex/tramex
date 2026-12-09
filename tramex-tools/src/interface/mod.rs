@@ -1,6 +1,7 @@
 //! Interface module
 
 pub mod association;
+pub mod coreset;
 pub mod functions;
 pub mod interface_file;
 pub mod interface_types;

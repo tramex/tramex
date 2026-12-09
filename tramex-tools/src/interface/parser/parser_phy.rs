@@ -32,6 +32,12 @@ pub enum PHYChannelData {
     Pdcch {
         /// DCI format (e.g. "0_1", "1_1")
         dci: String,
+        /// Search space id (3GPP `searchSpaceId`; 0 = CORESET0 / SIB1 scheduling)
+        ss_id: Option<u8>,
+        /// First CCE of the PDCCH
+        cce_index: Option<u16>,
+        /// Aggregation level (number of CCEs)
+        al: Option<u8>,
         /// HARQ process number
         harq_process: Option<u8>,
         /// New Data Indicator
@@ -447,6 +453,9 @@ fn parse_pdcch_data(lines: &[String]) -> PHYChannelData {
 
     PHYChannelData::Pdcch {
         dci,
+        ss_id: extract_field_u8(first_line, "ss_id="),
+        cce_index: extract_field_str(first_line, "cce_index=").and_then(|v| v.parse().ok()),
+        al: extract_field_u8(first_line, "al="),
         harq_process,
         ndi,
         rv_idx,
@@ -735,12 +744,16 @@ mod tests {
         match &info.channel_data {
             PHYChannelData::Pdcch {
                 dci,
+                ss_id,
+                cce_index,
+                al,
                 harq_process,
                 ndi,
                 rv_idx,
                 harq_feedback_timing,
             } => {
                 assert_eq!(dci, "0_1");
+                assert_eq!((*ss_id, *cce_index, *al), (Some(2), Some(6), Some(2)));
                 assert_eq!(*harq_process, Some(0));
                 assert_eq!(*ndi, Some(1));
                 assert_eq!(*rv_idx, Some(0));
@@ -769,6 +782,7 @@ mod tests {
                 ndi,
                 rv_idx,
                 harq_feedback_timing,
+                ..
             } => {
                 assert_eq!(dci, "1_1");
                 assert_eq!(*harq_process, Some(0));
