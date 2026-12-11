@@ -297,6 +297,10 @@ pub struct ResourceBlocks {
     #[serde(skip)]
     focused_phy_info: Option<PHYInfos>,
 
+    /// HFN of the focused PHY row
+    #[serde(skip)]
+    focused_hfn: Option<u32>,
+
     /// Set when the view needs to auto-scroll to bring the focused event into view
     #[serde(skip)]
     scroll_pending: bool,
@@ -332,6 +336,7 @@ impl ResourceBlocks {
             hfn_tracker: HfnTracker::default(),
             focused_trace_index: None,
             focused_phy_info: None,
+            focused_hfn: None,
             scroll_pending: false,
             needs_rebuild: true,
             view_mode: ViewMode::default(),
@@ -541,17 +546,43 @@ impl ResourceBlocks {
         }
     }
 
+    /// HFN of the focused PHY row `trace` (index `trace_index`, PHY infos
+    /// `phy`). The SFN repeats every HFN, so a frame and slot alone do not say
+    /// which one: the row's own HFN is used when the panel cached it or the
+    /// merger resolved it (`hfn=`); otherwise that of the cached row nearest in
+    /// log order, moved by one when the frame wrapped between the two.
+    fn hfn_of_focus(&self, trace: &Trace, trace_index: usize, phy: &PHYInfos) -> u32 {
+        if let Some(cached) = self.phy_events.iter().find(|e| e.trace_index == trace_index) {
+            return cached.hfn;
+        }
+        if let Some(hfn) = trace
+            .merged
+            .as_deref()
+            .and_then(|merged| merged.field("hfn"))
+            .and_then(|hfn| hfn.parse().ok())
+        {
+            return hfn;
+        }
+        let Some(nearest) = self.phy_events.iter().min_by_key(|e| e.trace_index.abs_diff(trace_index)) else {
+            return self.end_limit.0;
+        };
+        let half = self.frame_per_hfn() / 2;
+        let (frame, nearest_frame) = (usize::from(phy.frame), usize::from(nearest.phy_info.frame));
+        if frame + half < nearest_frame {
+            nearest.hfn + 1
+        } else if nearest_frame + half < frame {
+            nearest.hfn.saturating_sub(1)
+        } else {
+            nearest.hfn
+        }
+    }
+
     /// Compute the absolute global slot index of the currently focused PHY event, if any
     fn focused_global_slot(&self) -> Option<usize> {
         let phy = self.focused_phy_info.as_ref()?;
         let spf = self.slots_per_frame();
         let frame_per_hfn = self.frame_per_hfn();
-        let hfn = self
-            .phy_events
-            .iter()
-            .find(|e| e.phy_info.frame == phy.frame && e.phy_info.slot == phy.slot)
-            .map(|e| e.hfn)
-            .unwrap_or(self.end_limit.0);
+        let hfn = self.focused_hfn.unwrap_or(self.end_limit.0);
         Some((hfn as usize * frame_per_hfn + phy.frame as usize) * spf + phy.slot as usize)
     }
 
@@ -1365,6 +1396,10 @@ impl EventSubscriber for ResourceBlocks {
         if let Some((phy_idx, phy)) = crate::panels::focus_phy(event, index, context.all_events) {
             self.focused_trace_index = Some(phy_idx);
             self.focused_phy_info = Some(phy.clone());
+            self.focused_hfn = context
+                .all_events
+                .get(phy_idx)
+                .map(|phy_trace| self.hfn_of_focus(phy_trace, phy_idx, phy));
             self.scroll_pending = true;
 
             if let Some(event_global_slot) = self.focused_global_slot() {
@@ -1388,6 +1423,7 @@ impl EventSubscriber for ResourceBlocks {
         self.hfn_tracker = HfnTracker::default();
         self.focused_trace_index = None;
         self.focused_phy_info = None;
+        self.focused_hfn = None;
         self.scroll_pending = false;
         self.num_prbs = DEFAULT_NUM_PRBS;
         self.slots_per_subframe = DEFAULT_SLOTS_PER_SUBFRAME;
@@ -1431,5 +1467,76 @@ impl EventSubscriber for ResourceBlocks {
 impl super::PanelView for ResourceBlocks {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_grid(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::panels::tests::{load_log, load_merged};
+
+    /// A resource-block panel that was given the PDSCH/PUSCH/PUCCH/PRACH rows of `events`
+    fn panel_with(events: &[Trace]) -> ResourceBlocks {
+        let mut panel = ResourceBlocks::new();
+        for (index, event) in events.iter().enumerate() {
+            if let AdditionalInfos::PHYInfos(phy) = &event.additional_infos
+                && phy.channel_type != tramex_tools::interface::parser::parser_phy::PHYChannelType::PDCCH
+            {
+                panel.add_phy_event(event, index, phy.clone());
+            }
+        }
+        panel
+    }
+
+    /// HFN the panel gives the focused row `index` of `events`
+    fn focused_hfn(events: &[Trace], index: usize) -> u32 {
+        let panel = panel_with(events);
+        let AdditionalInfos::PHYInfos(phy) = &events[index].additional_infos else {
+            panic!("not a PHY row");
+        };
+        panel.hfn_of_focus(&events[index], index, phy)
+    }
+
+    /// A PDSCH or PDCCH row of an ordinary gNB log at `frame`.`slot`
+    fn row(channel: &str, frame: u16, slot: u8) -> String {
+        match channel {
+            "PDCCH" => {
+                format!("10:00:00.000 [PHY] DL 0001 01 4601 {frame:4}.{slot} PDCCH: ss_id=2 cce_index=0 al=2 dci=1_1\n")
+            }
+            _ => format!("10:00:00.000 [PHY] DL 0001 01 4601 {frame:4}.{slot} PDSCH: harq=0 prb=0:2 symb=1:13\n"),
+        }
+    }
+
+    #[test]
+    fn a_focused_pdcch_takes_the_hfn_of_its_neighbours_not_of_an_older_slot() {
+        // 100.5 is seen in HFN 0, then the SFN wraps and 100.5 comes again in HFN 1
+        let log: String = [
+            row("PDSCH", 100, 5),
+            row("PDSCH", 600, 0),
+            row("PDSCH", 1023, 0),
+            row("PDSCH", 0, 0),
+            row("PDSCH", 100, 5),
+            row("PDCCH", 100, 5),
+        ]
+        .concat();
+        let events = load_log(&log);
+        assert_eq!(focused_hfn(&events, 5), 1);
+    }
+
+    #[test]
+    fn a_focused_pdcch_just_across_a_wrap_from_its_neighbour_takes_the_next_hfn() {
+        let log: String = [row("PDSCH", 1023, 19), row("PDCCH", 0, 1)].concat();
+        let events = load_log(&log);
+        assert_eq!(focused_hfn(&events, 1), 1);
+    }
+
+    #[test]
+    fn a_focused_merged_row_takes_its_own_hfn() {
+        let events = load_merged(
+            "GNB line=1 hfn=0 | 10:00:00.000 [PHY] DL 0001 01 4601  100.5 PDSCH: harq=0 prb=0:2 symb=1:13\n\
+             GNB line=2 hfn=2 | 10:00:20.480 [PHY] DL 0001 01 4601  100.5 PDCCH: ss_id=2 cce_index=0 al=2 dci=1_1\n",
+        );
+        assert_eq!(focused_hfn(&events, 1), 2);
     }
 }
