@@ -300,3 +300,55 @@ Media type: audio, video or text.
 message
 Log message.
 
+## Tramex merged log
+
+`tramex-merge` writes one log from a UE, a gNB and a core capture (see the [User Guide](../user_guide.md#merging-ue-gnb-and-core-captures)). It is an Amarisoft log whose row headers carry a prefix.
+
+### Header
+
+```
+# TRAMEX-MERGED 1
+# Tramex-Inputs: {"ue":"ue.log","gnb":"gnb.log","mme":"mme.log","ue_offset_ms":-1,"mme_offset_ms":0}
+# lteenb version 2026-06-12
+# Cell 1: NR TDD band=n78 …
+# SSB: …
+```
+
+- The first line, the **marker**, is exactly `# TRAMEX-MERGED 1`. Tramex reads a file as a merged log only when it starts with it.
+- `# Tramex-Inputs:` gives the file names of the captures and the clock offsets, in milliseconds, added to the UE and core timestamps.
+- Then come the gNB capture's radio comments (version, `# Cell`, `# SSB:`), which give the cell to the radio panels.
+
+### Rows
+
+Each row is its original header with a prefix, then its original continuation lines, byte for byte:
+
+```
+UE line=39 hfn=0 | 10:34:51.026 [PHY] DL 0001 00 ffff   176.0 PDSCH: harq=si prb=3:7 …
+GNB line=1113 ue_line=7209 hfn=0 ue_crc=OK ue_snr=32.5 | 10:34:51.342 [PHY] DL 019f 01 479f   208.1 PDSCH: harq=6 …
+GNB line=23519 mme_line=1952 | 10:34:57.030 [NGAP] TO 01de 01a0 127.0.1.100:38412 Uplink NAS transport
+MME line=52 | 10:34:51.075 [NAS] UL 01dd 5GMM: Registration request
+```
+
+Prefix grammar:
+
+```
+row      = node " line=" N [ " " counterpart "=" N ] { " " key "=" value } " | " header
+node     = "GNB" | "UE" | "MME"
+counterpart = "ue_line" | "mme_line"
+```
+
+- `node` is the **Node** that logged the row, and `line=` is the row's header line in that Node's capture (from 1). Timestamps keep their original text; the clock offsets only decide where the row is placed.
+- A **Merged row** stands for one event both Nodes logged: it is the gNB row, with `ue_line=` or `mme_line=` naming the other Node's row.
+- `hfn=` is the hyper-frame number (SFN epoch) of a PHY row, counted from the first gNB PHY row (from the first UE PHY row when the gNB logged none). A UE PHY row whose position could not be resolved has none.
+- `ue_<key>=` and `mme_<key>=` are the other Node's header fields that the gNB header lacks or reports differently, such as `ue_crc=` on a PDSCH. Equal fields are left out, and a key the other Node repeats is never added.
+- Keys are unique within a prefix, and values contain no space and no ` | `.
+
+### Node and sender
+
+The Node is who logged a row, not who sent the message. A gNB `[NGAP] TO` row is a PDU the gNB sent; a core `[NGAP] TO` row is one the core sent, so the same PDU appears as `TO` in one capture and `FROM` in the other. Likewise the UE logs a PUCCH it sent and the gNB logs the one it received. Tramex reads directions from the side of the row's Node.
+
+### Compatibility
+
+- Tramex versions without merged-log support cannot read this file: the prefix hides the timestamp at the start of each row.
+- A merged log is not an Amarisoft log any more; Amarisoft tools do not read it.
+- Removing each row's prefix up to and including ` | ` gives back the original rows, but rows of the three captures are interleaved.

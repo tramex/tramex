@@ -6,7 +6,7 @@
 //! Uses real PHY trace data (PDSCH/PUSCH) to populate the grid.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::NAVIGATE_REQUEST_ID;
+use crate::panels::{HfnTracker, NAVIGATE_REQUEST_ID};
 use crate::theme::ThemeColors;
 use egui::{Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use tramex_tools::interface::parser::parser_phy::PHYInfos;
@@ -284,6 +284,10 @@ pub struct ResourceBlocks {
     #[serde(skip)]
     end_limit: (u32, u16, u8),
 
+    /// Hyper-frame numbers of the PHY rows, across SFN wraps
+    #[serde(skip)]
+    hfn_tracker: HfnTracker,
+
     /// Currently focused event trace index (for highlight)
     #[serde(skip)]
     focused_trace_index: Option<usize>,
@@ -325,6 +329,7 @@ impl ResourceBlocks {
             cell_size: 10.0,
             start_limit: (0, 0, 0),
             end_limit: (0, 0, 0),
+            hfn_tracker: HfnTracker::default(),
             focused_trace_index: None,
             focused_phy_info: None,
             scroll_pending: false,
@@ -1289,58 +1294,29 @@ impl ResourceBlocks {
         });
     }
 
-    /// Add a PHY event to the cache
-    fn add_phy_event(&mut self, trace_index: usize, phy_info: PHYInfos) {
-        let mut hfn = self.end_limit.0; // hyper frame number
+    /// Add a PHY event to the cache, unless its radio position is unknown
+    fn add_phy_event(&mut self, event: &Trace, trace_index: usize, phy_info: PHYInfos) {
         let frame = phy_info.frame;
         let slot = phy_info.slot;
         let spf = self.slots_per_frame();
         let frame_per_hfn = self.frame_per_hfn();
+        let Some(hfn) = self.hfn_tracker.hfn(event, frame, slot) else {
+            return;
+        };
 
-        // Update limits
-        if self.start_limit == (0, 0, 0) {
-            // First event ever
-            self.start_limit = (0, frame, slot);
-            self.end_limit = (0, frame, slot);
+        // Update limits: the first event starts the range (merged-log rows,
+        // which can come out of radio order, may also start it earlier)
+        let position = (hfn, frame, slot);
+        if self.start_limit == (0, 0, 0) || (event.merged.is_some() && position < self.start_limit) {
+            self.start_limit = position;
         }
-        // Determine if this event extends our range forward or backward
-        // Compare using current HFN (will adjust if needed)
-        let candidate_pos = (frame, slot);
+        self.end_limit = self.hfn_tracker.latest();
 
-        if candidate_pos > (self.end_limit.1, self.end_limit.2) {
-            // Event extends range backward (old event from earlier HFN)
-            // Check for anti-wrap
-            let end_frame = self.end_limit.1;
-            if frame > end_frame && (frame - end_frame) > 512 {
-                // This frame is much larger than start but position is earlier
-                // Means this is from a previous HFN
-                hfn = hfn.saturating_sub(1);
-            } else {
-                self.end_limit = (hfn, frame, slot);
-            }
-        } else if candidate_pos < (self.end_limit.1, self.end_limit.2) {
-            // Event extends the range forward
-            // Check for wrap
-            let end_frame = self.end_limit.1;
-            if frame < end_frame && (end_frame - frame) > 512 {
-                // Frame wrapped around (e.g., 1023 -> 0), increment HFN
-                hfn += 1;
-                self.end_limit = (hfn, frame, slot);
-            }
-        }
-
-        // println!("Updated limits: {:?}, {:?}", self.start_limit, self.end_limit);
-
-        // Check if we already have this event (by trace_index)
-        // if let Some(existing) = self.phy_events.iter_mut().find(|e| e.trace_index == trace_index) {
-        //     existing.phy_info = phy_info;
-        // } else {
         self.phy_events.push(CachedPHYEvent {
             trace_index,
             hfn,
             phy_info,
         });
-        // }
 
         // Check if this event affects the current window
         let event_global_slot = (hfn as usize * frame_per_hfn + frame as usize) * spf + slot as usize;
@@ -1376,7 +1352,7 @@ impl EventSubscriber for ResourceBlocks {
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PUCCH
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PRACH
             ) {
-                self.add_phy_event(index, phy_info.clone());
+                self.add_phy_event(event, index, phy_info.clone());
             }
         }
     }
@@ -1409,6 +1385,7 @@ impl EventSubscriber for ResourceBlocks {
         self.ssb_configs.clear();
         self.start_limit = (0, 0, 0);
         self.end_limit = (0, 0, 0);
+        self.hfn_tracker = HfnTracker::default();
         self.focused_trace_index = None;
         self.focused_phy_info = None;
         self.scroll_pending = false;

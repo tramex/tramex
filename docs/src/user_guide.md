@@ -294,6 +294,14 @@ The Chronograph RAN panel displays a visual timeline of message exchanges betwee
 | GTPU | TO | BST → CN |
 | GTPU | FROM | CN → BST |
 
+In a merged log, each arrow is read from the Node that logged the row:
+- `TO` and `FROM` of a core NGAP row are the core's: `TO` is CN → BST.
+- RRC rows are drawn only when the UE or the gNB logged them, and GTPU rows only when the gNB did.
+- NAS goes between UE and CN whichever Node logged it.
+- A Merged row draws one arrow; rows of other layers (such as IMS) draw none.
+
+The Chronograph MAC-RLC-PDCP panel follows the same rule: rows the core logged draw no arrow.
+
 **Highlighting:**
 - **Current event**: Bright blue, thicker arrow
 - **Related events** (parent/child traces, e.g. a NAS message and the RRC/NGAP message carrying it): Lighter blue
@@ -440,6 +448,13 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 - Auto-scrolls to centered on focused event
 - Track retransmissions via `retx` and `rv_idx` fields
 
+**In a merged log** (see [Merging UE, gNB and core captures](#merging-ue-gnb-and-core-captures)):
+- A Merged row shows the gNB's decoded feedback (`ack=`) and, when the UE logged different bits, the UE's (`ue_ack=`); the label then ends with `(mismatch)` in the error color.
+- A PDSCH shows the UE's DL CRC verdict as `ue_crc=OK` or `ue_crc=KO`.
+- A PUSCH's `crc=` stays the gNB's UL data CRC, apart from the feedback.
+- A UE row that was not merged shows its own feedback and verdict as `ue_ack=` and `ue_crc=`.
+- Rows are placed by the `hfn` the merger resolved; a UE row without one is not drawn.
+
 ---
 
 ### Power Panel
@@ -468,6 +483,34 @@ The Power panel displays three point graphs sharing a common SFN (System Frame N
 - Hover over a point to see all measurements in a tooltip (including raw CSI bits)
 - Click a point to navigate to the corresponding trace
 - Window automatically re-centers on the focused event; for a MAC, RLC, PDCP, RRC or NAS trace, on the frame/slot of the PHY trace carrying it (the point is highlighted for UL/PUSCH carriers only, DL/PDSCH has no power sample)
+- The X axis follows the cell's numerology (`dl_mu` in the log header).
+- In a merged log only what the gNB received is plotted: UE rows, whose values are what the UE transmitted, are left out, and so are the `ue_` fields of Merged rows.
+
+---
+
+## Merging UE, gNB and core captures
+
+The `tramex-merge` command line merges the captures of one session, logged by a UE, a gNB and a core (MME/AMF), into one log that Tramex opens like any other:
+
+```sh
+tramex-merge --ue ue.log --gnb gnb.log --mme mme.log --output merged.log
+```
+
+- The merged log follows the gNB capture's order. A PDSCH, PUSCH, PDCCH, PUCCH or PRACH that both the UE and the gNB logged becomes one **Merged row**, and so does an NGAP PDU that both the gNB and the core logged. Other UE and core rows are placed between gNB rows by time, each in its own capture's order.
+- The UE and core clocks are put on the gNB's clock. Each offset is estimated, from shared PHY rows (UE) and shared NGAP PDUs (core), unless it is given:
+  - `--ue-offset-ms N`: milliseconds to add to the UE capture's timestamps
+  - `--mme-offset-ms N`: milliseconds to add to the core capture's timestamps
+- What the merge did (rows per node, both offsets and where they came from, anchors per channel, rows left unmerged) is printed on stderr.
+- `--output` must name a file that does not exist yet.
+
+The merge stops and writes nothing when:
+- the gNB capture's header does not give its cell (PCI, ARFCN and numerology, from a `# Cell` or `# Metadata:` line);
+- the cell uses a numerology other than 0 or 1;
+- the UE capture's header gives a different cell;
+- a clock offset cannot be trusted and was not given (`UE↔gNB: no reliable clock offset (…); set it with --ue-offset-ms`);
+- a line of a capture is not part of a timestamped row.
+
+Open the merged log with **Open file...**. Each row of a merged log belongs to the Node that logged it, and the Message panel shows it (for example `GNB · line 1113 + UE · line 7209` for a Merged row). Association runs in each Node's own capture order, so a merged log gives the same parent links as each capture opened on its own. The radio panels read the merged fields: see the HARQ, Power and Chronograph sections. The log format is described in [Log File Format](./amarisoft-resources/log_file_format.md#tramex-merged-log).
 
 ---
 

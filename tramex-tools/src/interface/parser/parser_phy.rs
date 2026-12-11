@@ -47,6 +47,9 @@ pub enum PHYChannelData {
         retx: Option<u8>,
         /// Redundancy version index
         rv_idx: Option<u8>,
+        /// CRC result the UE logged for the transport block (true = OK, false =
+        /// KO/FAIL/...); the gNB does not log one
+        crc: Option<bool>,
     },
     /// PUSCH uplink shared channel data
     Pusch {
@@ -459,7 +462,8 @@ fn parse_pdcch_data(lines: &[String]) -> PHYChannelData {
 fn parse_pdsch_data(line: &str) -> PHYChannelData {
     let retx = extract_field_u8(line, "retx=");
     let rv_idx = extract_field_u8(line, "rv_idx=");
-    PHYChannelData::Pdsch { retx, rv_idx }
+    let crc = extract_field_str(line, "crc=").map(|s| s == "OK");
+    PHYChannelData::Pdsch { retx, rv_idx, crc }
 }
 
 /// Parse PUSCH channel-specific data from the first line
@@ -595,7 +599,8 @@ mod tests {
             info.channel_data,
             PHYChannelData::Pdsch {
                 retx: Some(0),
-                rv_idx: Some(0)
+                rv_idx: Some(0),
+                crc: None
             }
         ));
     }

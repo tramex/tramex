@@ -10,7 +10,11 @@ use std::collections::BTreeSet;
 use tramex_tools::{
     data::Trace,
     errors::TramexError,
-    interface::{association::ASSOCIATION_LOOKBACK_WINDOW, layer::Layer, types::Direction},
+    interface::{
+        association::ASSOCIATION_LOOKBACK_WINDOW,
+        layer::Layer,
+        types::{Direction, SourceLog},
+    },
 };
 
 /// Hardware element in the chronograph (only UE and BST for MAC/RLC/PDCP)
@@ -45,7 +49,10 @@ struct MessageArrow {
 impl MessageArrow {
     /// Determine arrow direction based on layer and direction
     fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
-        // Only handle MAC, RLC, and PDCP layers
+        // Only handle MAC, RLC, and PDCP layers, as logged by the UE or the gNB
+        if trace.node() == Some(SourceLog::MME) {
+            return None;
+        }
         let layer = match &trace.layer {
             Layer::MAC | Layer::RLC | Layer::PDCP => trace.layer.clone(),
             _ => return None,
@@ -736,5 +743,30 @@ impl EventSubscriber for ChronographMac {
 impl super::PanelView for ChronographMac {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_chronograph(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::panels::tests::load_merged;
+
+    #[test]
+    fn radio_rows_come_from_the_ue_or_the_gnb_never_the_core() {
+        let events = load_merged(
+            "UE line=370 | 10:34:51.042 [MAC] UL 0001 00 LCID:52 len=6 PAD:len=1\n\
+             GNB line=371 | 10:34:51.043 [MAC] DL 0001 01 019f  LCID:1 len=30\n\
+             MME line=372 | 10:34:51.044 [MAC] DL 0001 01 019f  LCID:1 len=30\n",
+        );
+        let endpoints: Vec<Option<(Hardware, Hardware)>> = events
+            .iter()
+            .enumerate()
+            .map(|(index, event)| MessageArrow::from_trace(event, index, &events).map(|arrow| (arrow.from, arrow.to)))
+            .collect();
+        assert_eq!(
+            endpoints,
+            vec![Some((Hardware::UE, Hardware::BST)), Some((Hardware::BST, Hardware::UE)), None]
+        );
     }
 }
