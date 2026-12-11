@@ -547,34 +547,18 @@ impl ResourceBlocks {
     }
 
     /// HFN of the focused PHY row `trace` (index `trace_index`, PHY infos
-    /// `phy`). The SFN repeats every HFN, so a frame and slot alone do not say
-    /// which one: the row's own HFN is used when the panel cached it or the
-    /// merger resolved it (`hfn=`); otherwise that of the cached row nearest in
-    /// log order, moved by one when the frame wrapped between the two.
+    /// `phy`): the one the panel gave it when cached, otherwise as
+    /// [`crate::panels::focus_hfn`] finds it
     fn hfn_of_focus(&self, trace: &Trace, trace_index: usize, phy: &PHYInfos) -> u32 {
         if let Some(cached) = self.phy_events.iter().find(|e| e.trace_index == trace_index) {
             return cached.hfn;
         }
-        if let Some(hfn) = trace
-            .merged
-            .as_deref()
-            .and_then(|merged| merged.field("hfn"))
-            .and_then(|hfn| hfn.parse().ok())
-        {
-            return hfn;
-        }
-        let Some(nearest) = self.phy_events.iter().min_by_key(|e| e.trace_index.abs_diff(trace_index)) else {
-            return self.end_limit.0;
-        };
-        let half = self.frame_per_hfn() / 2;
-        let (frame, nearest_frame) = (usize::from(phy.frame), usize::from(nearest.phy_info.frame));
-        if frame + half < nearest_frame {
-            nearest.hfn + 1
-        } else if nearest_frame + half < frame {
-            nearest.hfn.saturating_sub(1)
-        } else {
-            nearest.hfn
-        }
+        let nearest = self
+            .phy_events
+            .iter()
+            .min_by_key(|e| e.trace_index.abs_diff(trace_index))
+            .map(|e| (e.hfn, e.phy_info.frame));
+        crate::panels::focus_hfn(trace, phy.frame, nearest).unwrap_or(self.end_limit.0)
     }
 
     /// Compute the absolute global slot index of the currently focused PHY event, if any

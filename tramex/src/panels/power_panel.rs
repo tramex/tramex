@@ -220,14 +220,18 @@ impl PowerPanel {
         self.window_frames.max(1) as usize * self.slots_per_frame
     }
 
-    /// Best-effort HFN for a focused PHY event that may not be a sample itself
-    fn hfn_for(&self, trace_index: usize, frame: u16, slot: u8) -> u32 {
-        self.samples
+    /// HFN of the focused PHY row `trace` (index `trace_index`) at `frame`: its
+    /// sample's when it has one, otherwise as [`crate::panels::focus_hfn`] finds it
+    fn hfn_for(&self, trace: &Trace, trace_index: usize, frame: u16) -> u32 {
+        if let Some(sample) = self.samples.iter().find(|s| s.trace_index == trace_index) {
+            return sample.hfn;
+        }
+        let nearest = self
+            .samples
             .iter()
-            .find(|s| s.trace_index == trace_index)
-            .or_else(|| self.samples.iter().find(|s| s.frame == frame && s.slot == slot))
-            .or_else(|| self.samples.iter().min_by_key(|s| s.trace_index.abs_diff(trace_index)))
-            .map_or(self.hfn_tracker.latest().0, |s| s.hfn)
+            .min_by_key(|s| s.trace_index.abs_diff(trace_index))
+            .map(|s| (s.hfn, s.frame));
+        crate::panels::focus_hfn(trace, frame, nearest).unwrap_or(self.hfn_tracker.latest().0)
     }
 
     /// Center the X window on an absolute slot index
@@ -566,7 +570,7 @@ impl EventSubscriber for PowerPanel {
             Some((phy_idx, phy)) => {
                 self.focused_trace_index = Some(phy_idx);
                 Some(global_slot(
-                    self.hfn_for(phy_idx, phy.frame, phy.slot),
+                    self.hfn_for(context.all_events.get(phy_idx).unwrap_or(event), phy_idx, phy.frame),
                     phy.frame,
                     phy.slot,
                     self.slots_per_frame,
@@ -635,5 +639,61 @@ mod tests {
              UE line=5 hfn=0 | 10:34:51.350 [PHY] UL 019f 00 479f   208.9 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=1 epre=-60.0\n",
         );
         assert_eq!(epres, vec![Some(-90.2)]);
+    }
+
+    /// Slot the window centres on after the rows of `log` are added and row
+    /// `focused` is focused
+    fn centre_after_focus(events: &[Trace], focused: usize) -> usize {
+        use tramex_tools::interface::layer::Layers;
+        use tramex_tools::interface::parse_config::FileMetadata;
+        let (layers, metadata) = (Layers::all_debug(), FileMetadata::default());
+        let context = |current_index| EventContext {
+            all_events: events,
+            current_index,
+            layers: &layers,
+            metadata: &metadata,
+        };
+        let mut panel = PowerPanel::new();
+        for (index, event) in events.iter().enumerate() {
+            panel.on_event_added(event, index, &context(index));
+        }
+        panel.on_event_focused(&events[focused], focused, &context(focused));
+        panel.start_slot + panel.window_total_slots() / 2
+    }
+
+    /// A row of an ordinary gNB log at `frame`.`slot`: a PUSCH with an EPRE, or
+    /// a PDSCH, which has no power sample
+    fn row(channel: &str, frame: u16, slot: u8) -> String {
+        match channel {
+            "PUSCH" => format!(
+                "10:00:00.000 [PHY] UL 0001 01 4601 {frame:4}.{slot} PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 crc=OK epre=-90.0\n"
+            ),
+            _ => format!("10:00:00.000 [PHY] DL 0001 01 4601 {frame:4}.{slot} PDSCH: harq=0 prb=0:2 symb=1:13\n"),
+        }
+    }
+
+    #[test]
+    fn a_focused_row_without_a_sample_is_centred_in_its_own_hfn() {
+        // 100.5 has a sample in HFN 0, then the SFN wraps and a PDSCH at 100.5 comes in HFN 1
+        let log: String = [
+            row("PUSCH", 100, 5),
+            row("PUSCH", 600, 0),
+            row("PUSCH", 1023, 0),
+            row("PUSCH", 0, 0),
+            row("PUSCH", 99, 0),
+            row("PDSCH", 100, 5),
+        ]
+        .concat();
+        let events = crate::panels::tests::load_log(&log);
+        assert_eq!(centre_after_focus(&events, 5), (1024 + 100) * 20 + 5);
+    }
+
+    #[test]
+    fn a_focused_merged_row_is_centred_in_its_own_hfn() {
+        let events = load_merged(
+            "GNB line=1 hfn=0 | 10:00:00.000 [PHY] UL 0001 01 4601  100.5 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 crc=OK epre=-90.0\n\
+             GNB line=2 hfn=2 | 10:00:20.480 [PHY] DL 0001 01 4601  100.5 PDSCH: harq=0 prb=0:2 symb=1:13\n",
+        );
+        assert_eq!(centre_after_focus(&events, 1), (2 * 1024 + 100) * 20 + 5);
     }
 }

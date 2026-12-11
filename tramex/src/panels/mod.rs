@@ -84,6 +84,31 @@ pub(crate) fn logged_by(trace: &Trace) -> SourceLog {
 /// Frame numbers per hyper frame
 const FRAMES_PER_HFN: u16 = 1024;
 
+/// HFN of a focused PHY row that a panel did not place itself. The SFN repeats
+/// every HFN, so a frame and slot alone do not say which one: the row's own
+/// `hfn=` is used when the merger resolved it; otherwise the HFN of `nearest`,
+/// the `(hfn, frame)` of the placed row nearest in log order, moved by one when
+/// the SFN wrapped between the two. `None` with neither.
+pub(crate) fn focus_hfn(trace: &Trace, frame: u16, nearest: Option<(u32, u16)>) -> Option<u32> {
+    if let Some(hfn) = trace
+        .merged
+        .as_deref()
+        .and_then(|merged| merged.field("hfn"))
+        .and_then(|hfn| hfn.parse().ok())
+    {
+        return Some(hfn);
+    }
+    let (nearest_hfn, nearest_frame) = nearest?;
+    let half = FRAMES_PER_HFN / 2;
+    Some(if frame + half < nearest_frame {
+        nearest_hfn + 1
+    } else if nearest_frame + half < frame {
+        nearest_hfn.saturating_sub(1)
+    } else {
+        nearest_hfn
+    })
+}
+
 /// Radio position of a PHY row: hyper frame, frame, slot
 pub(crate) type SfnPosition = (u32, u16, u8);
 
