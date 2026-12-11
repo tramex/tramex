@@ -201,6 +201,8 @@ mod tests {
             Layer::PHY,
             AdditionalInfos::PHYInfos(PHYInfos {
                 direction: Direction::DL,
+                cell: None,
+                rnti: None,
                 channel_type: PHYChannelType::PDSCH,
                 frame,
                 slot,
@@ -211,6 +213,7 @@ mod tests {
                 harq: None,
                 harq_si: false,
                 channel_data: PHYChannelData::Pdsch {
+                    k1: None,
                     retx: None,
                     rv_idx: None,
                     crc: None,

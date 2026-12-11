@@ -108,10 +108,14 @@ impl Data {
     /// - For each trace, finds rules where the trace's layer is the source layer
     /// - Computes the relationship and updates both parent (on source) and child (on target)
     ///
+    /// - Links each PDSCH to the uplink row carrying its HARQ feedback
+    ///
     /// After calling this method, you can use `trace.relation.get_parent_index()` or
     /// `trace.relation.get_child_index()` to get related traces.
     pub fn compute_all_associations(&mut self, rules: &AssociationRules) {
-        crate::interface::association::compute_associations(&mut self.events, rules, 0);
+        let mut associator = crate::interface::association::Associator::new();
+        associator.advance(&mut self.events, rules, 0, self.metadata.dl_mu);
+        associator.finish(&mut self.events);
     }
 
     /// Get the parent trace for a trace at the given index.

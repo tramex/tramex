@@ -64,35 +64,30 @@ impl TraceMatcher {
         }
 
         match found {
-            Some(idx) => {
-                // log::debug!(
-                //     "Relative found {:?}->{:?}: source={} relative={} steps={} direction={:?}",
-                //     rule.source_layer(),
-                //     rule.target_layer(),
-                //     source_index,
-                //     idx,
-                //     steps,
-                //     direction
-                // );
-                AssociationStatus::Found(vec![idx])
+            Some(idx) => AssociationStatus::Found(vec![idx]),
+            // The forward window reaches past the loaded events: the relative may come later
+            None if (!backward_first || fallback) && Self::rows_after(source_index, events, order) < rule.window_size() => {
+                AssociationStatus::Pending
             }
             None => {
-                // Forward window cut by the end of the loaded events: the relative may be in the
-                // next batch (searched again through the lookback), so don't log it as not found.
-                let searched_forward = !backward_first || fallback;
-                let batch_end_cut = searched_forward && source_index + rule.window_size() >= events.len();
-                if !batch_end_cut {
-                    log::debug!(
-                        "Relative search {:?}->{:?}: source={} not found after steps={} direction={:?}",
-                        rule.source_layer(),
-                        rule.target_layer(),
-                        source_index,
-                        steps,
-                        direction
-                    );
-                }
+                log::debug!(
+                    "Relative search {:?}->{:?}: source={} not found after steps={} direction={:?}",
+                    rule.source_layer(),
+                    rule.target_layer(),
+                    source_index,
+                    steps,
+                    direction
+                );
                 AssociationStatus::NotFound
             }
+        }
+    }
+
+    /// Number of loaded rows after the source in its Capture order
+    fn rows_after(index: usize, events: &[Trace], order: &CaptureOrder) -> usize {
+        match order.rows_around(&events[index], index) {
+            Some((_, after)) => after.len(),
+            None => events.len() - index - 1,
         }
     }
 

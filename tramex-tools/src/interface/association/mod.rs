@@ -1,8 +1,10 @@
 //! Association module for parent/child trace relationships
 //!
-//! This module provides the logic for associating traces that are logically related
-//! (e.g., NAS messages encapsulated in RRC messages).
+//! This module provides the logic for associating traces that are logically related:
+//! a message and the one carrying it (e.g. NAS in RRC, MAC on a PHY channel), and a
+//! PDSCH and the uplink row carrying its HARQ feedback.
 
+mod feedback;
 mod matcher;
 mod relation;
 mod rules;
@@ -14,95 +16,119 @@ pub use rules::{
     SearchDirection, ToPhyRule,
 };
 
+use std::collections::BTreeSet;
+
 use crate::data::Trace;
+pub use feedback::{FEEDBACK_WINDOW_MS, slots_per_frame};
 
-/// Default lookback window for cross-batch association computation.
-/// Must be >= the largest rule window_size (`PHY_SEARCH_WINDOW`).
-pub const ASSOCIATION_LOOKBACK_WINDOW: usize = 32;
-
-/// Compute associations for traces starting from a given index.
-/// This is a standalone function that can be used by any code that has a `&mut [Trace]`.
+/// Associates traces as they are loaded, batch after batch.
 ///
-/// # Arguments
-/// * `events` - Mutable slice of traces to compute associations for
-/// * `rules` - The association rules to use for matching
-/// * `start_index` - Index to start computing from (useful for incremental batch processing)
-///
-/// # Note
-/// When processing new batches, pass `start_index = max(0, new_batch_start - LOOKBACK_WINDOW)`
-/// to handle cases where parent/child relationships span across batches.
-pub fn compute_associations(events: &mut [Trace], rules: &AssociationRules, start_index: usize) {
-    let trace_count = events.len();
-    let perspective = rules.perspective();
-    let order = CaptureOrder::new(events);
+/// Each trace is searched once, when its batch is loaded. A search whose window
+/// reaches past the loaded traces is `Pending` and searched again with every new
+/// batch, until its window is loaded or [`Associator::finish`] is called. Loading
+/// in batches therefore gives the same links as loading at once.
+#[derive(Debug, Default)]
+pub struct Associator {
+    /// Traces with a parent search whose window was not fully loaded
+    pending: Vec<usize>,
+    /// HARQ feedback links
+    feedback: feedback::FeedbackLinker,
+    /// Slots per frame of the capture, for the feedback slot
+    slots_per_frame: u32,
+}
 
-    for index in start_index..trace_count {
-        // Check if we're in the lookback window for recomputation
-        let in_lookback = index < start_index + ASSOCIATION_LOOKBACK_WINDOW;
+impl Associator {
+    /// Nothing associated yet
+    pub fn new() -> Self {
+        Self::default()
+    }
 
-        // Reset relation if we're recomputing in lookback window
-        if in_lookback &&
-             let Some(trace) = events.get_mut(index) &&
-                // Only reset if it was NotFound (might find match in new batch)
-                matches!(trace.relation.parent, AssociationStatus::NotFound)
-        {
-            trace.relation.parent = AssociationStatus::NotComputed;
+    /// Associate the traces loaded from `from` on, and search again the ones still
+    /// pending. `dl_mu` is the capture's numerology (1 when unknown).
+    ///
+    /// Returns the traces loaded before `from` whose relation changed.
+    pub fn advance(&mut self, events: &mut [Trace], rules: &AssociationRules, from: usize, dl_mu: Option<u8>) -> Vec<usize> {
+        self.slots_per_frame = slots_per_frame(dl_mu);
+        let mut updated = BTreeSet::new();
+        let order = CaptureOrder::new(events);
+        let retried = std::mem::take(&mut self.pending);
+        for index in retried.into_iter().chain(from..events.len()) {
+            self.associate(index, events, rules, &order, &mut updated);
         }
+        self.feedback.advance(events, from, self.slots_per_frame, &mut updated);
+        updated.into_iter().filter(|index| *index < from).collect()
+    }
 
-        // Get the trace's layer
-        let layer = match events.get(index) {
-            Some(t) => t.layer.clone(),
-            None => continue,
-        };
-
-        // Find applicable rules for this layer
-        let applicable_rules = rules.rules_for_layer(&layer);
-
-        if applicable_rules.is_empty() {
-            // No rules for this layer - mark as not applicable
-            if let Some(trace) = events.get_mut(index) {
-                trace.relation.set_parent_not_applicable();
+    /// No more traces will be loaded: every pending search ends.
+    ///
+    /// Returns the traces whose relation changed.
+    pub fn finish(&mut self, events: &mut [Trace]) -> Vec<usize> {
+        let mut updated = BTreeSet::new();
+        for index in std::mem::take(&mut self.pending) {
+            if let Some(trace) = events.get_mut(index)
+                && trace.relation.parent == AssociationStatus::Pending
+            {
+                trace.relation.parent = AssociationStatus::NotFound;
+                updated.insert(index);
             }
-            continue;
         }
+        self.feedback.finish(events, self.slots_per_frame, &mut updated);
+        updated.into_iter().collect()
+    }
 
-        // Try each applicable rule
-        let mut found = false;
+    /// Run every rule of the trace at `index`, linking what they find
+    fn associate(
+        &mut self,
+        index: usize,
+        events: &mut [Trace],
+        rules: &AssociationRules,
+        order: &CaptureOrder,
+        updated: &mut BTreeSet<usize>,
+    ) {
+        let Some(layer) = events.get(index).map(|trace| trace.layer.clone()) else {
+            return;
+        };
+        let applicable_rules = rules.rules_for_layer(&layer);
+        if applicable_rules.is_empty() {
+            events[index].relation.set_parent_not_applicable();
+            return;
+        }
+        let mut pending = false;
         for rule in applicable_rules {
-            let status = TraceMatcher::find_relative(index, events, &order, rule, perspective);
-
-            // If found, set parent/child based on rule's direction
-            if let AssociationStatus::Found(target_indices) = status {
-                for &target_idx in &target_indices {
-                    if rule.source_is_child() {
-                        // Source is child, target is parent (e.g., NAS→RRC)
-                        if let Some(trace) = events.get_mut(index) {
-                            trace.relation.add_parent(target_idx);
-                        }
-                        if let Some(target_trace) = events.get_mut(target_idx) {
-                            target_trace.relation.add_child(index);
-                        }
-                    } else {
-                        // Source is parent, target is child (e.g., NGAP→NAS)
-                        if let Some(trace) = events.get_mut(index) {
-                            trace.relation.add_child(target_idx);
-                        }
-                        if let Some(target_trace) = events.get_mut(target_idx) {
-                            target_trace.relation.add_parent(index);
+            match TraceMatcher::find_relative(index, events, order, rule, rules.perspective()) {
+                AssociationStatus::Found(targets) => {
+                    for target in targets {
+                        // Source is child, target is parent (e.g. NAS→RRC), or the reverse (e.g. NGAP→NAS)
+                        let (child, parent) = if rule.source_is_child() {
+                            (index, target)
+                        } else {
+                            (target, index)
+                        };
+                        if !events[child].relation.parent.contains(parent) {
+                            events[child].relation.add_parent(parent);
+                            events[parent].relation.add_child(child);
+                            updated.extend([child, parent]);
                         }
                     }
                 }
-                found = true;
-                // Don't break - continue to run other rules for additional associations
+                AssociationStatus::Pending => pending = true,
+                _ => {}
             }
         }
-
-        // Mark as not found if no rules matched
-        if !found
-            && let Some(trace) = events.get_mut(index)
-            && !trace.relation.parent.is_computed()
-        {
-            trace.relation.parent = AssociationStatus::NotFound;
+        if pending {
+            self.pending.push(index);
+        }
+        let relation = &mut events[index].relation;
+        if !relation.parent.is_found() {
+            let settled = if pending {
+                AssociationStatus::Pending
+            } else {
+                AssociationStatus::NotFound
+            };
+            if relation.parent != settled {
+                relation.parent = settled;
+                updated.insert(index);
+            }
         }
     }
 }

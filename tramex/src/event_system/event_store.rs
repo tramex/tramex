@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 use tramex_tools::data::Trace;
-use tramex_tools::interface::association::AssociationRules;
+use tramex_tools::interface::association::{AssociationRules, Associator};
 
 /// Core data store that owns all events
 pub struct EventStore {
@@ -14,6 +14,8 @@ pub struct EventStore {
     total_count: Option<usize>,
     /// Whether all data has been loaded
     is_complete: bool,
+    /// Associates the events as they are added
+    associator: Associator,
 }
 
 impl EventStore {
@@ -24,6 +26,7 @@ impl EventStore {
             current_index: 0,
             total_count: None,
             is_complete: false,
+            associator: Associator::new(),
         }
     }
 
@@ -110,6 +113,7 @@ impl EventStore {
         self.current_index = 0;
         self.total_count = None;
         self.is_complete = false;
+        self.associator = Associator::new();
     }
 
     /// Set total count (for progress tracking)
@@ -122,9 +126,13 @@ impl EventStore {
         self.total_count
     }
 
-    /// Mark as complete (all data loaded)
-    pub fn set_complete(&mut self, complete: bool) {
-        self.is_complete = complete;
+    /// Mark as complete: no more events will be added, so every pending association
+    /// ends. Returns the events whose relation changed (none if already complete).
+    pub fn set_complete(&mut self) -> Vec<usize> {
+        if std::mem::replace(&mut self.is_complete, true) {
+            return Vec::new();
+        }
+        self.associator.finish(&mut self.events)
     }
 
     /// Check if complete
@@ -143,26 +151,12 @@ impl EventStore {
         })
     }
 
-    /// Compute associations for events starting from a given index
-    /// Uses lookback window to handle cross-batch relationships
+    /// Associate the events added from `batch_start` on, and search again the ones
+    /// whose association was pending. `dl_mu` is the capture's numerology.
     ///
-    /// # Arguments
-    /// * `rules` - The association rules to use
-    /// * `batch_start` - Start index of the new batch (lookback is applied automatically)
-    pub fn compute_associations(&mut self, rules: &AssociationRules, batch_start: usize) {
-        use tramex_tools::interface::association::ASSOCIATION_LOOKBACK_WINDOW;
-
-        // Apply lookback to catch cross-batch relationships
-        let lookback = rules.max_window_size().max(ASSOCIATION_LOOKBACK_WINDOW);
-        let start_index = batch_start.saturating_sub(lookback);
-
-        tramex_tools::interface::association::compute_associations(&mut self.events, rules, start_index);
-        log::debug!(
-            "EventStore: Computed associations from index {} (batch_start={}, lookback={})",
-            start_index,
-            batch_start,
-            lookback
-        );
+    /// Returns the events before `batch_start` whose relation changed.
+    pub fn compute_associations(&mut self, rules: &AssociationRules, batch_start: usize, dl_mu: Option<u8>) -> Vec<usize> {
+        self.associator.advance(&mut self.events, rules, batch_start, dl_mu)
     }
 }
 

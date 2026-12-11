@@ -1,0 +1,58 @@
+# Logs exported on Thu Dec 03 2026 10:35:26 GMT+0100 (heure normale d’Europe centrale) from GUI version 2025-12-12
+# lteue version 2025-12-12, gcc 13.2.0, glibc 2.17, Linux x86_64 7.2.15-200.fc44.x86_64
+# Licensed to 'Télécom ParisTech ' [71914c13f5e15b8f1882fe202a84bc8c7d79c7b97a5e518f58]
+# Log file format:
+# time layer dir ue_id {cell_id rnti sfn channel:} message
+# SMP DRBs=1 RF0=8/2
+# CFG=eJx1UNuK4zAM/Rc/i9ZJ2jQR9AvmE0oxjqWkBscOstPtbOm/D+nMwrwsejg6R+h2no5DMJOkdcl4eW5sw8FGwlMHG/7xVG540EDBRDFWRhexbeq27iAaGwvHaA0FrH/RNWAFMpolSUENOQ+/e6u+7SCvg7MinsXkxTofJ2z06wrvY0z5XBhVFAXzGoo3K+NoQ2ZYyLmbIXaJ2KSl/Ec25SacbykQ6l31uoJLs7FEguqCeMVe61pBSJMZfeBoZ0a1L/OyX1nvQpq+a2kpPsWMyoawC3zncCYe1gk2PtuHyf4vnyu1vUri7yz4tDJlVMR3fd4T3/eZRCv43pBJFMjjn02o5KFemzBZH7HVUH7SXsPKJvhc8PK02QgHtpmxOoKfs0eldbVF3RyO7anrFXy8taqum+ZwOB7b9nTqur63dhicI2IeR7XNdLbwlOTzbe7r+voCz+Kx9Q==
+# Started on 2026-11-27 11:25:51 [030b835d5078b35930fb36a7e6cd14ab7e88a9008d1259bb0f2d5885553d31cc]
+# Metadata:{"model":"UE","version":"2025-12-12","cells":{"0":{"type":"NR","pci":500,"dl_earfcn":632628,"mode":"TDD","uldl_config":0,"sp_config":0,"n_rb_dl":106,"n_rb_ul":106,"ul_earfcn":632628,"ul_carrier_freq_offset":0,"counters":{"messages":{"prach":290,"nr_rrc_setup":286,"nr_rrc_setup_request":286,"nr_rrc_reestablishment_request":2,"nr_rrc_reconfiguration":289,"nr_rrc_release":286,"nr_rrc_reestablishment":2,"nr_rrc_security_mode_command":286,"nr_rrc_dl_information_transfer":287,"nr_rrc_ue_capability_enquiry":1,"nr_rrc_reconfiguration_complete":289,"nr_rrc_setup_complete":286,"nr_rrc_reestablishment_complete":2,"nr_rrc_security_mode_complete":286,"nr_rrc_ul_information_transfer":288,"nr_rrc_ue_capability_information":1},"errors":{}},"cell_id":0,"rat":"nr","dl_mu":1,"ul_mu":1,"sib1Decoded":true,"is_nr":true}},"info":"137.194.194.36:9002","src":"UE"}
+10:34:51.079 [PHY] DL 0001 00 479f   181.6 PDSCH: harq=0 prb=105 symb=1:13 k1=12 CW0: tb_len=15 mod=2 rv_idx=0 cr=0.44 retx=0 crc=OK snr=36.2 epre=-81.2
+10:34:51.079 [MAC] DL 0001 00 LCID:1 len=3 PAD:len=9 
+10:34:51.079 [RLC] DL 0001 SRB1 D/C=0 CPT=0 ACK_SN=1
+10:34:51.080 [PHY] DL 0001 00 479f  181.10 PDCCH: ss_id=2 cce_index=2 al=2 dci=1_1
+		rb_alloc=0xd2
+		time_domain_rsc=0
+		mcs1=6
+		ndi1=1
+		rv_idx1=0
+		harq_process=1
+		dai=1
+		tpc_command=1
+		pucch_rsc=0
+		harq_feedback_timing=0
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+10:34:51.081 [PHY] DL 0001 00 479f  181.10 PDSCH: harq=1 prb=104:2 symb=1:13 k1=8 CW0: tb_len=32 mod=2 rv_idx=0 cr=0.44 retx=0 crc=OK snr=34.9 epre=-81.2
+10:34:51.081 [MAC] DL 0001 00 LCID:1 len=11 PAD:len=18 
+10:34:51.081 [RLC] DL 0001 SRB1 D/C=1 P=1 SI=00 SN=0
+10:34:51.081 [PDCP] DL 0001 SRB1 SN=0
+10:34:51.081 [RRC] DL 0001 00 DCCH-NR: Security mode command
+        0000:  20 08 10                                           ..
+        {
+          message c1: securityModeCommand: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions securityModeCommand: {
+              securityConfigSMC {
+                securityAlgorithmConfig {
+                  cipheringAlgorithm nea0,
+                  integrityProtAlgorithm nia2
+                }
+              }
+            }
+          }
+        }
+
+10:34:51.081 [RRC] UL 0001 00 DCCH-NR: Security mode complete
+        0000:  28 00                                             (.
+        {
+          message c1: securityModeComplete: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions securityModeComplete: {
+            }
+          }
+        }
+
+10:34:51.082 [PHY] UL 0001 00 479f  181.18 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11
+10:34:51.087 [PHY] UL 0001 00 479f   182.8 PUCCH: format=1 prb=103 symb=0:14 cs=5 occ=0 sr=1

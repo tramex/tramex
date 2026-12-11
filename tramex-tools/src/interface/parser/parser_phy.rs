@@ -45,6 +45,8 @@ pub enum PHYChannelData {
     },
     /// PDSCH downlink shared channel data
     Pdsch {
+        /// Slots from this PDSCH to the slot of its HARQ feedback
+        k1: Option<u8>,
         /// Retransmission count
         retx: Option<u8>,
         /// Redundancy version index
@@ -101,6 +103,10 @@ pub struct Measurements {
 pub struct PHYInfos {
     /// Direction (UL or DL)
     pub direction: Direction,
+    /// Cell the trace was logged on
+    pub cell: Option<u64>,
+    /// RNTI of the UE the trace is for
+    pub rnti: Option<u64>,
     /// Channel type (PDSCH, PUSCH, etc.)
     pub channel_type: PHYChannelType,
     /// Frame number
@@ -268,8 +274,11 @@ pub fn parse_phy_lines(lines: &[String], direction: Direction) -> Option<PHYInfo
         _ => PHYChannelData::None,
     };
 
+    let (cell, rnti) = parse_cell_rnti(first_line);
     Some(PHYInfos {
         direction,
+        cell,
+        rnti,
         channel_type,
         frame,
         slot,
@@ -330,6 +339,8 @@ impl LayerParser for PHYParser {
 
         Ok(AdditionalInfos::PHYInfos(PHYInfos {
             direction: header.direction.clone(),
+            cell: header.cell,
+            rnti: header.rnti,
             channel_type,
             frame,
             slot,
@@ -380,6 +391,14 @@ fn parse_frame_slot(line: &str) -> Option<(u16, u8)> {
     }
 
     None
+}
+
+/// Cell and RNTI of a file-format PHY header:
+/// `time [PHY] DIR ue_id cell rnti frame.slot CHANNEL: ...`, both hexadecimal
+fn parse_cell_rnti(line: &str) -> (Option<u64>, Option<u64>) {
+    let mut fields = line.split_whitespace().skip_while(|field| *field != "[PHY]").skip(3);
+    let mut hex = || fields.next().and_then(|field| u64::from_str_radix(field, 16).ok());
+    (hex(), hex())
 }
 
 /// Parse the harq field from the trace line
@@ -472,6 +491,7 @@ fn parse_pdsch_data(line: &str) -> PHYChannelData {
     let rv_idx = extract_field_u8(line, "rv_idx=");
     let crc = extract_field_str(line, "crc=").map(|s| s == "OK");
     PHYChannelData::Pdsch {
+        k1: extract_field_u8(line, " k1="),
         retx,
         rv_idx,
         crc,
@@ -615,6 +635,24 @@ fn parse_symb(line: &str) -> Option<(u8, u8)> {
 mod tests {
     #![allow(clippy::missing_panics_doc)]
     use super::*;
+
+    #[test]
+    fn a_phy_trace_keeps_its_cell_its_rnti_and_the_pdsch_k1() {
+        let lines = |line: &str| vec![line.to_string()];
+        let pdsch = lines(
+            "10:34:59.077 [PHY] DL 01a1 01 47a1  981.10 PDSCH: harq=1 prb=0:2 symb=1:13 k1=8 CW0: tb_len=32 mod=2 rv_idx=0 cr=0.47 retx=0",
+        );
+        let pucch = lines("10:34:59.084 [PHY] UL 01a1 0a 47a1  981.18 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11");
+        let AdditionalInfos::PHYInfos(pdsch) = PHYParser::parse_additional_infos(&pdsch).unwrap() else {
+            panic!()
+        };
+        let AdditionalInfos::PHYInfos(pucch) = PHYParser::parse_additional_infos(&pucch).unwrap() else {
+            panic!()
+        };
+        assert_eq!((pdsch.cell, pdsch.rnti), (Some(0x01), Some(0x47a1)));
+        assert_eq!((pucch.cell, pucch.rnti), (Some(0x0a), Some(0x47a1)));
+        assert!(matches!(pdsch.channel_data, PHYChannelData::Pdsch { k1: Some(8), .. }));
+    }
 
     #[test]
     fn downlink_channels_carry_the_measurements_the_ue_logs() {

@@ -164,6 +164,20 @@ impl Application {
             }
         }
 
+        // 3b. Everything loaded: pending associations end
+        if self.data_source.as_ref().is_some_and(|source| !source.has_more()) && !self.event_store.is_complete() {
+            let updated = self.event_store.set_complete();
+            if !updated.is_empty() {
+                let context = EventContext {
+                    all_events: self.event_store.events(),
+                    current_index: self.event_store.current_index(),
+                    layers: &self.layers,
+                    metadata: &self.metadata,
+                };
+                self.event_bus.notify_relations_updated(&updated, &context);
+            }
+        }
+
         // 4. For auto-loading sources, request more data
         if let Some(source) = &mut self.data_source
             && source.is_auto_loading()
@@ -193,9 +207,10 @@ impl Application {
         // Add events to store
         let range = self.event_store.add_events(new_events);
 
-        // Compute associations for the new batch (with lookback for cross-batch relationships)
-        let batch_start = range.start;
-        self.event_store.compute_associations(&self.association_rules, batch_start);
+        // Associate the new batch; earlier events may gain links too
+        let updated = self
+            .event_store
+            .compute_associations(&self.association_rules, range.start, self.metadata.dl_mu);
 
         // Create context for subscribers
         let context = EventContext {
@@ -210,6 +225,9 @@ impl Application {
             if let Some(event) = self.event_store.events().get(index) {
                 self.event_bus.notify_event_added(event, index, &context);
             }
+        }
+        if !updated.is_empty() {
+            self.event_bus.notify_relations_updated(&updated, &context);
         }
 
         // For auto-loading sources, automatically navigate to the last event

@@ -239,9 +239,13 @@ pub struct HarqPanel {
     #[serde(skip)]
     current_index: usize,
 
-    /// PHY trace carrying the focused non-PHY trace, highlighted as related
+    /// Rows highlighted as related to the focused trace (see [`related_rows`])
     #[serde(skip)]
-    related_phy: Option<usize>,
+    related: Vec<usize>,
+
+    /// Row the view is centred on: the focused trace, or the PHY trace carrying it
+    #[serde(skip)]
+    focus_row: usize,
 
     /// Cached arrows
     #[serde(skip)]
@@ -274,7 +278,8 @@ impl HarqPanel {
     pub fn new() -> Self {
         Self {
             current_index: 0,
-            related_phy: None,
+            related: Vec::new(),
+            focus_row: 0,
             arrows: Vec::new(),
             should_scroll: false,
             hfn_tracker: HfnTracker::default(),
@@ -384,9 +389,7 @@ impl HarqPanel {
         let mut scroll_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
 
         if self.should_scroll
-            && let Some(pos) = displayed
-                .iter()
-                .position(|a| a.trace_index == self.related_phy.unwrap_or(self.current_index))
+            && let Some(pos) = displayed.iter().position(|a| a.trace_index == self.focus_row)
         {
             let arrow_y = pos as f32 * arrow_height;
             let centered = (arrow_y - scroll_height / 2.0).max(0.0);
@@ -416,7 +419,7 @@ impl HarqPanel {
             for (i, arrow) in displayed.iter().enumerate() {
                 let y = rect.top() + (i as f32 * arrow_height) + arrow_height / 2.0;
                 let is_current = arrow.trace_index == self.current_index;
-                let is_related = !is_current && Some(arrow.trace_index) == self.related_phy;
+                let is_related = !is_current && self.related.contains(&arrow.trace_index);
 
                 // Clickable row: navigate to this trace when clicked
                 let row_rect = Rect::from_min_max(
@@ -600,13 +603,14 @@ impl EventSubscriber for HarqPanel {
         self.current_index = index;
         self.should_scroll = true;
 
-        // For a non-PHY event, the PHY trace carrying it is highlighted as related.
-        self.related_phy = if event.layer == Layer::PHY {
-            None
+        self.related = related_rows(event, index, context.all_events);
+        // A non-PHY event is shown through the PHY trace carrying it
+        let focus_index = if event.layer == Layer::PHY {
+            index
         } else {
-            crate::panels::focus_phy(event, index, context.all_events).map(|(i, _)| i)
+            self.related.first().copied().unwrap_or(index)
         };
-        let focus_index = self.related_phy.unwrap_or(index);
+        self.focus_row = focus_index;
 
         // The buffer only keeps max_arrows entries: navigating outside that window
         // (typically backwards to dropped events) requires regenerating the arrows.
@@ -632,10 +636,19 @@ impl EventSubscriber for HarqPanel {
         }
     }
 
+    fn on_relations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        if indices.contains(&self.current_index)
+            && let Some(event) = context.all_events.get(self.current_index)
+        {
+            self.related = related_rows(event, self.current_index, context.all_events);
+        }
+    }
+
     fn on_events_cleared(&mut self) {
         self.arrows.clear();
         self.current_index = 0;
-        self.related_phy = None;
+        self.related.clear();
+        self.focus_row = 0;
         self.should_scroll = false;
         self.hfn_tracker = HfnTracker::default();
     }
@@ -670,11 +683,64 @@ impl super::PanelView for HarqPanel {
     }
 }
 
+/// Rows related to `event` (at `index`): for a PHY trace, its HARQ feedback or the
+/// PDSCHs it answers; for any other trace, the PHY trace carrying it
+fn related_rows(event: &Trace, index: usize, events: &[Trace]) -> Vec<usize> {
+    if event.layer != Layer::PHY {
+        return crate::panels::focus_phy(event, index, events)
+            .map(|(row, _)| row)
+            .into_iter()
+            .collect();
+    }
+    let relation = &event.relation;
+    [&relation.feedback_at, &relation.feedback_for]
+        .into_iter()
+        .filter_map(|status| status.get_indices())
+        .flatten()
+        .copied()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::missing_panics_doc)]
     use super::*;
     use crate::panels::tests::load_merged;
+
+    /// The gNB capture excerpt of the association tests, associated
+    fn capture() -> Vec<Trace> {
+        let mut data = tramex_tools::data::Data {
+            events: crate::panels::tests::load_log(include_str!("../../../tramex-tools/tests/gnb_feedback.log")),
+            ..Default::default()
+        };
+        data.compute_all_associations(&tramex_tools::interface::association::AssociationRules::new());
+        data.events
+    }
+
+    fn index_of(events: &[Trace], header: &str) -> usize {
+        events
+            .iter()
+            .position(|t| t.text.as_ref().is_some_and(|text| text[0].contains(header)))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_pdsch_and_its_feedback_highlight_each_other() {
+        let events = capture();
+        let (pdsch, pucch) = (index_of(&events, "981.10 PDSCH"), index_of(&events, "981.18 PUCCH"));
+        assert_eq!(related_rows(&events[pdsch], pdsch, &events), vec![pucch]);
+        assert_eq!(related_rows(&events[pucch], pucch, &events), vec![pdsch]);
+    }
+
+    #[test]
+    fn a_message_highlights_its_carrier() {
+        let events = capture();
+        let mac = index_of(&events, "LCID:1 len=11 PAD:len=18");
+        assert_eq!(
+            related_rows(&events[mac], mac, &events),
+            vec![index_of(&events, "981.10 PDSCH")]
+        );
+    }
 
     /// The arrow of the only row of a merged log
     fn arrow(row: &str) -> HarqArrow {

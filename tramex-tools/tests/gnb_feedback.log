@@ -1,0 +1,142 @@
+# Logs exported on Thu Dec 03 2026 10:35:57 GMT+0100 (heure normale d’Europe centrale) from GUI version 2026-06-12
+# lteenb version 2026-06-12, gcc 15.2.0, glibc 2.17, avx2, Linux x86_64 6.8.0-151-generic
+# Licensed to 'Télécom ParisTech ' [8a6a4cbd5be14f9b18453920b31dbc669779fc827a1d128fca]
+# SMP C=8 P=normal bandwidth=40.0/40.0 PRACH=1 DRBs=1 RF0=2/2
+# Log file format:
+# time layer dir ue_id {cell_id rnti sfn channel:} message
+# global_ran_node_id=00101.74565
+# Cell 0x01: nr_arfcn=632628 ul_nr_arfcn=632628 pci=500 mode=TDD rat=nr n_rb_dl=106 n_rb_ul=106 dl_mu=1 ul_mu=1 ssb_mu=1 ssb_arfcn=631968 coreset0_prb=3:48 coreset0_idx=10
+# GBR limits: DL=19.538 Mre/s UL=5.699 Mre/s
+# Auto k1=[8,7,7,6,5,4,12,11] k2=[7,4] msg3_k2=5
+# PRACH: cfg_id=0 n_root_seqs=32
+# SSB: id=0 arfcn=631968 mu=1 L=8 period=20 offset=0 k_ssb=12 prb=15:21 symb=2 slots=1000000000
+# PUCCH capacity: ~70 UEs (RB_PUCCH=9 RB_an=3.000 RB_sr/UE=0.021 RB_csi/UE=0.062)
+# Scheduling capacity: ~6.4 PDCCH/slot ~1.2 AN/slot
+# CFG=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
+# Metadata:{"model":"ENB","version":"2026-06-12","cells":{"1":{"n_antenna_dl":1,"n_antenna_ul":1,"n_layer_dl":1,"n_layer_ul":1,"gain":0,"ul_disabled":false,"rf_port":0,"dl_subframe_offset":3,"dl_qam":256,"ul_qam":256,"ncgi":{"plmn":"00101","nci":19088641},"cell_barred":false,"n_id_nrcell":500,"band":78,"dl_nr_arfcn":632628,"ul_nr_arfcn":632628,"dl_freq":3489420000,"ul_freq":3489420000,"n_rb_dl":106,"n_rb_ul":106,"ssb_nr_arfcn":631968,"dl_mu":1,"ul_mu":1,"ssb_mu":1,"mode":"TDD","prach_sequence_index":1,"gbr":{"dl_limit":19537920,"ul_limit":5698560},"manual_ref_signal_power":false,"ss_pbch_block_power":-40,"plmn_list":[{"plmn_ids":["00101"],"reserved":false,"tac":100,"nssai":[{"sst":1}]}],"rat":"nr","cell_id":1,"is_nr":true,"sib1Decoded":true,"sib2Decoded":true,"nr_arfcn":632628,"pci":500,"ssb_arfcn":631968,"coreset0_prb":"3:48","coreset0_idx":10,"ssb":[{"id":0,"arfcn":631968,"mu":1,"L":8,"period":20,"offset":0,"k_ssb":12,"prb":[15,21],"symb":[2],"slots":1000000000}]}},"info":"137.194.194.35:9001","src":"gnb"}
+10:34:59.076 [RRC] DL 01a1 01 DCCH-NR: Security mode command
+        0000:  20 08 10                                           ..
+        {
+          message c1: securityModeCommand: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions securityModeCommand: {
+              securityConfigSMC {
+                securityAlgorithmConfig {
+                  cipheringAlgorithm nea0,
+                  integrityProtAlgorithm nia2
+                }
+              }
+            }
+          }
+        }
+
+10:34:59.077 [PDCP] DL 01a1 SRB1 SN=0
+10:34:59.077 [RLC] DL 01a1 SRB1 D/C=1 P=1 SI=00 SN=0
+10:34:59.077 [MAC] DL 01a1 01 LCID:1 len=11 PAD:len=18 
+10:34:59.077 [PHY] DL 01a1 01 47a1  981.10 PDCCH: ss_id=2 cce_index=4 al=2 dci=1_1
+		rb_alloc=0x6a
+		time_domain_rsc=0
+		mcs1=6
+		ndi1=1
+		rv_idx1=0
+		harq_process=1
+		dai=1
+		tpc_command=1
+		pucch_rsc=0
+		harq_feedback_timing=0
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+10:34:59.077 [PHY] DL 01a1 01 47a1  981.10 PDSCH: harq=1 prb=0:2 symb=1:13 k1=8 CW0: tb_len=32 mod=2 rv_idx=0 cr=0.47 retx=0
+10:34:59.084 [PHY] UL 01a1 01 47a1  981.18 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11 snr=29.5 epre=-90.2
+10:34:59.089 [PHY] UL 01a1 01 47a1   982.8 PUCCH: format=1 prb=103 symb=0:14 cs=5 occ=0 sr=1 snr=32.9 epre=-86.1
+10:34:59.089 [PHY] DL 01a1 01 47a1  982.15 PDCCH: ss_id=2 cce_index=8 al=2 dci=0_1 k2=4
+		rb_alloc=0x76
+		time_domain_rsc=1
+		mcs=28
+		ndi=0
+		rv_idx=0
+		harq_process=0
+		dai=3
+		tpc_command=1
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+		ul_sch_indicator=1
+10:34:59.095 [PHY] UL 01a1 01 47a1  982.19 PUSCH: harq=0 prb=12:2 symb=0:14 CW0: tb_len=217 mod=6 rv_idx=0 cr=0.94 retx=0 crc=OK snr=29.7 epre=-90.3 ta=0.1
+10:34:59.095 [MAC] UL 01a1 01 LCID:1 len=3 LCID:1 len=10 SBSR:lcg=0 bs=0 PAD:len=197 
+10:34:59.095 [RLC] UL 01a1 SRB1 D/C=0 CPT=0 ACK_SN=1
+10:34:59.095 [RLC] UL 01a1 SRB1 D/C=1 P=1 SI=00 SN=1
+10:34:59.095 [PDCP] UL 01a1 SRB1 SN=1
+10:34:59.095 [RRC] UL 01a1 01 DCCH-NR: Security mode complete
+        0000:  28 00                                             (.
+        {
+          message c1: securityModeComplete: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions securityModeComplete: {
+            }
+          }
+        }
+
+10:34:59.095 [RRC] DL 01a1 01 DCCH-NR: UE capability enquiry
+        0000:  30 42 01 20 01 01 34 00  58 00                    0B. ..4.X.
+        {
+          message c1: ueCapabilityEnquiry: {
+            rrc-TransactionIdentifier 0,
+            criticalExtensions ueCapabilityEnquiry: {
+              ue-CapabilityRAT-RequestList {
+                {
+                  rat-Type nr,
+                  capabilityRequestFilter {
+                    frequencyBandListFilter {
+                      bandInformationNR: {
+                        bandNR 78
+                      }
+                    }
+                  }
+                }
+              },
+              ue-CapabilityEnquiryExt {
+                nonCriticalExtension {
+                  rrc-SegAllowed-r16 enabled
+                }
+              }
+            }
+          }
+        }
+
+10:34:59.095 [RLC] DL 01a1 SRB1 D/C=0 CPT=0 ACK_SN=2
+10:34:59.095 [PDCP] DL 01a1 SRB1 SN=1
+10:34:59.095 [RLC] DL 01a1 SRB1 D/C=1 P=1 SI=00 SN=1
+10:34:59.095 [MAC] DL 01a1 01 LCID:1 len=3 LCID:1 len=18 PAD:len=6 
+10:34:59.095 [PHY] DL 01a1 01 47a1   983.6 PDCCH: ss_id=2 cce_index=10 al=2 dci=1_1
+		rb_alloc=0xd2
+		time_domain_rsc=0
+		mcs1=6
+		ndi1=1
+		rv_idx1=0
+		harq_process=0
+		dai=0
+		tpc_command=1
+		pucch_rsc=0
+		harq_feedback_timing=5
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+10:34:59.095 [PHY] DL 01a1 01 47a1   983.6 PDSCH: harq=0 prb=104:2 symb=1:13 k1=12 CW0: tb_len=32 mod=2 rv_idx=0 cr=0.47 retx=0
+10:34:59.104 [PHY] UL 01a1 01 47a1  983.18 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=1 snr=28.8 epre=-90.2
+10:34:59.135 [PHY] DL 01a1 01 47a1   987.7 PDSCH: harq=0 prb=101:5 symb=1:5 k1=11 CW0: tb_len=253 mod=8 rv_idx=0 cr=0.94 retx=0
+10:34:59.137 [PHY] DL 01a1 01 47a1  987.11 PDCCH: ss_id=2 cce_index=2 al=2 dci=0_1 k2=7
+		rb_alloc=0x67
+		time_domain_rsc=0
+		mcs=27
+		ndi=1
+		rv_idx=0
+		harq_process=0
+		dai=0
+		tpc_command=1
+		antenna_ports=0
+		srs_request=0
+		dmrs_seq_init=0
+		ul_sch_indicator=1
+10:34:59.144 [PHY] UL 01a1 01 47a1  987.18 PUSCH: harq=0 prb=103 symb=0:14 CW0: tb_len=145 mod=8 rv_idx=0 cr=0.94 retx=0 crc=OK snr=34.0 epre=-86.1 ta=0.2 ack=1

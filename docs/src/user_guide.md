@@ -127,12 +127,17 @@ The analysis panels are floating windows grouped by topic. Selecting a group wit
 The Message panel is fixed in the center of the window and displays the detailed content of the currently selected trace.
 
 **Information displayed:**
-- **Layer badge**: The protocol layer (RRC, NAS, NGAP, PHY, etc.) shown as a colored badge
-- **Additional information**: Direction (UL/DL), channel type, and message name
+- **First line**: the **Show full message** toggle, the protocol layer (RRC, NAS, NGAP, PHY, etc.) as a colored badge, then the trace's first line without its time and layer (for example `DL 0001 01 4601  213.13 PDCCH: ss_id=2 cce_index=4 al=2 dci=1_1`). For a row of a merged log, the Node and line follow in small text.
+- **Links**: one line per kind of link that applies to the trace. Each linked trace shows its layer and a condensed name (channel and `frame.slot` for PHY, the message name otherwise); hovering shows its first line, clicking goes to it. More than six links fold into a **+N** menu.
+  - **⬆ carrier**: the trace carrying this one (the PHY channel of a MAC, RLC, PDCP or RRC trace, the RRC message of a NAS message...)
+  - **⬇ carries**: the traces this one carries
+  - **↪ feedback at**: on a PDSCH, the PUCCH or PUSCH carrying its HARQ ACK, with the ACK bits as squares (green for ACK, red for NACK)
+  - **↩ feedback for**: on a PUCCH or PUSCH carrying ACK bits, the PDSCHs it answers
 
-**Features:**
-- **Show full message checkbox**: Toggle to display the raw text content of the message
-- **Copy to clipboard button**: When the full message is shown, copy the entire message text to clipboard
+  A search still running while the capture loads shows *pending…*; a search that found nothing shows *not found*.
+- **Full message** (when **Show full message** is on): the fields the merger added to a merged row, then the rest of the trace, with a button to copy the whole trace.
+
+**HARQ feedback links:** a PDSCH sent at `frame.slot` with `k1=N` is answered `N` slots later by the uplink row that carries `ack=` bits for the same UE, cell and RNTI, logged by the same Node. The slot count of a frame comes from the capture's `dl_mu` (20 slots when the capture does not say). When two rows carry ACK bits on that slot, no link is made. One row can answer several PDSCHs; which bit answers which PDSCH is not resolved.
 
 **AI Explain feature** (when enabled):
 - **AI Explain button**: Sends the current trace to a configured AI provider (e.g., Mistral) for an explanation
@@ -444,6 +449,7 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 - Color-coded HARQ processes for easy tracking
 - Focused event highlighted with background bar
 - When a MAC, RLC, PDCP, RRC or NAS trace is focused, the PHY trace carrying it is highlighted in the "related" color (lighter blue, as in the chronographs) and scrolled into view
+- When a PDSCH is focused, the PUCCH or PUSCH carrying its HARQ feedback is highlighted in the "related" color; when that row is focused, every PDSCH it answers is (see the Message panel for how they are linked)
 - Click an arrow to navigate to the corresponding trace
 - Auto-scrolls to centered on focused event
 - Track retransmissions via `retx` and `rv_idx` fields
@@ -459,32 +465,33 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 
 ### Power Panel
 
-The Power panel displays three point graphs sharing a common SFN (System Frame Number) X axis, built from uplink measurements reported on **PUSCH** and **PUCCH** PHY traces:
+The Power panel displays four point graphs sharing a common SFN (System Frame Number) X axis, built from the measurements that the receiver of each channel logs on its PHY traces: the gNB on **PUSCH** and **PUCCH**, the UE on **PDSCH** and **PDCCH**:
 
 | Metric | Description |
 |--------|-------------|
 | **EPRE** | Energy Per Resource Element (dB) |
+| **SNR** | Signal-to-Noise Ratio (dB) |
 | **TA** | Timing Advance (µs) |
 | **CSI** | Channel State Information (decoded from binary, e.g. `0101` → 5) |
 
 **Layout:**
-- Three stacked graphs, each with its own Y axis auto-scaled to visible data
+- Four stacked graphs, each with its own Y axis auto-scaled to visible data
 - Shared X axis labeled with frame numbers at frame boundaries
 - Points only (no lines) since events do not arrive in SFN order
 
 **Controls:**
 - **Window slider**: Adjust the number of frames displayed (5–500)
 - **◀◀ / ▶▶**: Navigate by one frame
-- **PUSCH / PUCCH toggles**: Show or hide samples from each channel type
+- **PUSCH / PUCCH / PDSCH / PDCCH toggles**: Show or hide samples from each channel type
 - **Drag**: Pan the X window left/right
 
 **Features:**
 - Focused event highlighted with an accent ring and a vertical marker across all graphs
 - Hover over a point to see all measurements in a tooltip (including raw CSI bits)
 - Click a point to navigate to the corresponding trace
-- Window automatically re-centers on the focused event; for a MAC, RLC, PDCP, RRC or NAS trace, on the frame/slot of the PHY trace carrying it (the point is highlighted for UL/PUSCH carriers only, DL/PDSCH has no power sample)
+- Window automatically re-centers on the focused event; for a MAC, RLC, PDCP, RRC or NAS trace, on the frame/slot of the PHY trace carrying it (the point is highlighted when that PHY trace has a sample)
 - The X axis follows the cell's numerology (`dl_mu` in the log header).
-- In a merged log only what the gNB received is plotted: UE rows, whose values are what the UE transmitted, are left out, and so are the `ue_` fields of Merged rows.
+- In a merged log each channel is plotted as its receiver measured it: the gNB's values for PUSCH and PUCCH, the UE's for PDSCH and PDCCH. A Merged downlink row is plotted with its `ue_` values (`ue_epre=`, `ue_snr=` …). Values the sending Node logged are left out, so a UE's transmit values are never shown as received power.
 
 ---
 
@@ -515,7 +522,7 @@ The merge stops and writes nothing when:
 - a clock offset cannot be trusted and was not given (`UE↔gNB: no reliable clock offset (…); set it with --ue-offset-ms`);
 - a line of a capture is not part of a timestamped row.
 
-Open the merged log with **Open file...**. Each row of a merged log belongs to the Node that logged it, and the Message panel shows it (for example `GNB · line 1113 + UE · line 7209` for a Merged row). Association runs in each Node's own capture order, so a merged log gives the same parent links as each capture opened on its own. The radio panels read the merged fields: see the HARQ, Power and Chronograph sections. The log format is described in [Log File Format](./amarisoft-resources/log_file_format.md#tramex-merged-log).
+Open the merged log with **Open file...**. Each row of a merged log belongs to the Node that logged it, and the Message panel shows it (for example `GNB · line 1113 + UE · line 7209` for a Merged row). Association runs in each Node's own capture order, so a merged log gives the same parent links as each capture opened on its own. HARQ feedback links stay within a Node. The radio panels read the merged fields: see the HARQ, Power and Chronograph sections. The log format is described in [Log File Format](./amarisoft-resources/log_file_format.md#tramex-merged-log).
 
 ---
 
