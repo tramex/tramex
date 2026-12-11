@@ -255,13 +255,23 @@ fn display_log(ui: &mut egui::Ui, curr_trace: &Trace, show_full: &mut bool, _tex
                         .strong(),
                 );
             });
-        // Rows of a merged log: Node that logged it and its line in that Node's Capture
+        // Rows of a merged log: Node that logged it and its line in that Node's Capture,
+        // plus the other Node's line for a Merged row
         if let Some(merged) = &curr_trace.merged {
-            let node = tramex_tools::interface::interface_file::merged::node_label(merged.node);
-            ui.label(egui::RichText::new(format!("{node} · line {}", merged.line)).strong());
+            use tramex_tools::interface::interface_file::merged::node_label;
+            let mut origin = format!("{} · line {}", node_label(merged.node), merged.line);
+            if let Some((other, line)) = merged.counterpart {
+                origin.push_str(&format!(" + {} · line {line}", node_label(other)));
+            }
+            ui.label(egui::RichText::new(origin).strong());
         }
         ui.label(egui::RichText::new(format!("{:?}", &curr_trace.additional_infos)).color(colors.text_weak));
     });
+    // Fields the merger added to this row (SFN epoch, the other Node's values)
+    if let Some(merged) = curr_trace.merged.as_ref().filter(|merged| !merged.fields.is_empty()) {
+        let fields: Vec<String> = merged.fields.iter().map(|(key, value)| format!("{key}={value}")).collect();
+        ui.label(egui::RichText::new(fields.join("  ")).color(colors.text_weak));
+    }
     ui.separator();
 
     // Show full message checkbox and copy button

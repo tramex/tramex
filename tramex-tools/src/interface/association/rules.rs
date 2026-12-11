@@ -592,7 +592,10 @@ impl AssociationRule for ToPhyRule {
         }
 
         // UE id is a weak filter: only reject when both traces carry a UE id and they differ.
-        if let (Some(trace_ue), Some(candidate_ue)) = (trace.ue_id, candidate.ue_id)
+        // UE ids are local to each Node: a Merged row seen from the other Node of its
+        // Anchor carries the gNB's id, and its RNTI already matched the UE's row.
+        if trace.node() == candidate.node()
+            && let (Some(trace_ue), Some(candidate_ue)) = (trace.ue_id, candidate.ue_id)
             && trace_ue != candidate_ue
         {
             return false;

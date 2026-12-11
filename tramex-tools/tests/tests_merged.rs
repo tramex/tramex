@@ -147,3 +147,64 @@ MME line=2 | 10:34:51.135 [NAS] FROM 1a  Registration request
     assert_eq!(data.events.len(), 2);
     assert_eq!(data.events[0].text.as_ref().map(Vec::len), Some(3));
 }
+
+const MERGED_PDSCH: &str = "GNB line=1113 ue_line=7209 hfn=0 ue_cr=0.82 ue_crc=OK | 10:34:51.342 [PHY] DL 019f 01 479f   208.1 PDSCH: harq=6 prb=0:2 symb=1:13 k1=7 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 retx=0";
+const MERGED_PUSCH: &str = "GNB line=1235 ue_line=7247 hfn=0 ue_cr=0.86 | 10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 cr=0.92 retx=0 crc=OK snr=26.2 epre=-90.2 ta=-0.1 ack=111";
+
+/// Parent indices of every row after associating each Node's rows
+fn parents(text: &str) -> Vec<Vec<usize>> {
+    let (mut data, errors) = load(text);
+    assert!(errors.is_empty(), "errors: {errors:?}");
+    data.compute_all_associations(&tramex_tools::interface::association::AssociationRules::new());
+    data.events
+        .iter()
+        .map(|trace| trace.relation.get_parent_indices().cloned().unwrap_or_default())
+        .collect()
+}
+
+#[test]
+fn merged_rows_keep_their_counterpart_and_extra_fields() {
+    let (data, errors) = load(&format!("# TRAMEX-MERGED 1\n{MERGED_PDSCH}\n"));
+    assert!(errors.is_empty(), "errors: {errors:?}");
+    let trace = &data.events[0];
+    assert_eq!(trace.line_in(SourceLog::ENB), Some(1113));
+    assert_eq!(trace.line_in(SourceLog::UE), Some(7209));
+    assert_eq!(trace.line_in(SourceLog::MME), None);
+    let merged = trace.merged.as_ref().expect("merged row");
+    assert_eq!(
+        merged.fields,
+        vec![
+            ("hfn".to_string(), "0".to_string()),
+            ("ue_cr".to_string(), "0.82".to_string()),
+            ("ue_crc".to_string(), "OK".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn ue_rows_take_a_merged_row_as_their_carrier() {
+    // Received by the UE: its MAC row comes after the PDSCH that carried it.
+    let text =
+        format!("# TRAMEX-MERGED 1\n{MERGED_PDSCH}\nUE line=7210 | 10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30\n");
+    assert_eq!(parents(&text), vec![vec![], vec![0]]);
+
+    // Sent by the UE: its MAC row comes before the PUSCH that carries it.
+    let text =
+        format!("# TRAMEX-MERGED 1\nUE line=7246 | 10:34:51.346 [MAC] UL 0001 00 479f  LCID:4 len=3\n{MERGED_PUSCH}\n");
+    assert_eq!(parents(&text), vec![vec![1], vec![]]);
+}
+
+#[test]
+fn a_carrier_in_the_other_order_than_in_the_capture_is_refused() {
+    // The UE logged this MAC row (7208) before the PDSCH (7209), so that PDSCH did
+    // not carry it, even though the gNB order puts the PDSCH first.
+    let text =
+        format!("# TRAMEX-MERGED 1\n{MERGED_PDSCH}\nUE line=7208 | 10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30\n");
+    assert_eq!(parents(&text), vec![Vec::<usize>::new(), Vec::new()]);
+
+    // The UE logged this MAC row (7248) after the PUSCH (7247), so that PUSCH did
+    // not carry it, even though the gNB order puts the PUSCH last.
+    let text =
+        format!("# TRAMEX-MERGED 1\nUE line=7248 | 10:34:51.346 [MAC] UL 0001 00 479f  LCID:4 len=3\n{MERGED_PUSCH}\n");
+    assert_eq!(parents(&text), vec![Vec::<usize>::new(), Vec::new()]);
+}

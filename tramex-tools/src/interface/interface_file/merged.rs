@@ -25,8 +25,22 @@ pub struct MergedContext {
     pub node: SourceLog,
     /// One-based header line in the original Capture
     pub line: usize,
+    /// For a Merged row: the other Node of the Anchor and its row's line in that
+    /// Node's Capture (from `ue_line=` or `mme_line=`)
+    pub counterpart: Option<(SourceLog, usize)>,
     /// Other prefix fields, in file order
     pub fields: Vec<(String, String)>,
+}
+
+impl MergedContext {
+    /// Line of this row in the Capture of `node`, if the row belongs to that Node
+    pub fn line_in(&self, node: SourceLog) -> Option<usize> {
+        if node == self.node {
+            return Some(self.line);
+        }
+        self.counterpart
+            .and_then(|(counterpart, line)| (counterpart == node).then_some(line))
+    }
 }
 
 /// Whether these lines are a merged log (marker on the first line)
@@ -74,23 +88,38 @@ fn parse_prefix(line: &str) -> Result<(MergedContext, &str), String> {
     let label = tokens.next().unwrap_or_default();
     let node = node_of(label).ok_or_else(|| format!("unknown node {label:?}"))?;
     let mut line_no = None;
+    let mut counterpart: Option<(SourceLog, usize)> = None;
     let mut fields: Vec<(String, String)> = Vec::new();
     for token in tokens {
         let (key, value) = token
             .split_once('=')
             .filter(|(key, value)| !key.is_empty() && !value.is_empty())
             .ok_or_else(|| format!("malformed field {token:?}"))?;
+        let positive = || {
+            value
+                .parse::<usize>()
+                .ok()
+                .filter(|line| *line > 0)
+                .ok_or_else(|| format!("invalid {key} {value:?}"))
+        };
+        let counterpart_node = match key {
+            "ue_line" => Some(SourceLog::UE),
+            "mme_line" => Some(SourceLog::MME),
+            _ => None,
+        };
         if key == "line" {
             if line_no.is_some() {
                 return Err("duplicate field \"line\"".to_string());
             }
-            line_no = Some(
-                value
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|line| *line > 0)
-                    .ok_or_else(|| format!("invalid line {value:?}"))?,
-            );
+            line_no = Some(positive()?);
+        } else if let Some(other) = counterpart_node {
+            if counterpart.is_some() {
+                return Err(format!("more than one counterpart line ({key:?})"));
+            }
+            if other == node {
+                return Err(format!("{key:?} on a row of that same Node"));
+            }
+            counterpart = Some((other, positive()?));
         } else if fields.iter().any(|(existing, _)| existing == key) {
             return Err(format!("duplicate field {key:?}"));
         } else {
@@ -101,7 +130,15 @@ fn parse_prefix(line: &str) -> Result<(MergedContext, &str), String> {
     if !starts_with_timestamp(header) {
         return Err("original header has no HH:MM:SS.mmm timestamp".to_string());
     }
-    Ok((MergedContext { node, line, fields }, header))
+    Ok((
+        MergedContext {
+            node,
+            line,
+            counterpart,
+            fields,
+        },
+        header,
+    ))
 }
 
 /// One row of a merged log, read from its prefix

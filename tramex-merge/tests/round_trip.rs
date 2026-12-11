@@ -117,3 +117,46 @@ fn each_node_keeps_the_associations_of_its_own_capture() {
     );
     assert_eq!(links_in_merged(&data, SourceLog::UE), ue_alone);
 }
+
+#[test]
+fn a_merged_row_carries_the_rows_of_both_nodes() {
+    let gnb = "\
+10:34:51.341 [MAC] DL 019f 01 479f  LCID:1 len=30
+10:34:51.342 [PHY] DL 019f 01 479f   208.1 PDSCH: harq=6 prb=0:2 symb=1:13 k1=7 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 retx=0
+";
+    let ue = "\
+10:34:51.346 [PHY] DL 0001 00 479f   208.1 PDSCH: harq=6 prb=0:2 symb=1:13 k1=7 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.82 retx=0 crc=OK
+10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30
+";
+    let merged = merge(
+        CaptureInput {
+            name: "ue.log",
+            text: ue,
+        },
+        CaptureInput {
+            name: "gnb.log",
+            text: gnb,
+        },
+        CaptureInput {
+            name: "mme.log",
+            text: "",
+        },
+        &MergeOptions::default(),
+    )
+    .expect("merge succeeds");
+    let mut data = load(&merged.text);
+    data.compute_all_associations(&AssociationRules::new());
+
+    let lines: Vec<(Option<SourceLog>, usize)> = data
+        .events
+        .iter()
+        .map(|trace| (trace.node(), trace.merged.as_ref().expect("merged row").line))
+        .collect();
+    assert_eq!(
+        lines,
+        vec![(Some(SourceLog::ENB), 1), (Some(SourceLog::ENB), 2), (Some(SourceLog::UE), 2)]
+    );
+    // The gNB sent its MAC row on the PDSCH; the UE received its MAC row from it.
+    assert_eq!(data.events[0].relation.get_parent_indices().cloned(), Some(vec![1]));
+    assert_eq!(data.events[2].relation.get_parent_indices().cloned(), Some(vec![1]));
+}

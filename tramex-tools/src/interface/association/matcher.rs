@@ -102,8 +102,8 @@ impl TraceMatcher {
         rule: &dyn AssociationRule,
         steps: &mut usize,
     ) -> Option<usize> {
-        let candidates = (0..index).rev().filter(|idx| events[*idx].node() == source.node());
-        Self::first_match(candidates, events, source, rule, steps)
+        let candidates = (0..index).rev().filter(|idx| Self::same_capture(source, &events[*idx]));
+        Self::first_match(index, candidates, events, source, rule, steps)
     }
 
     /// Search forward (next traces) for a matching trace among the
@@ -115,12 +115,36 @@ impl TraceMatcher {
         rule: &dyn AssociationRule,
         steps: &mut usize,
     ) -> Option<usize> {
-        let candidates = (index + 1..events.len()).filter(|idx| events[*idx].node() == source.node());
-        Self::first_match(candidates, events, source, rule, steps)
+        let candidates = (index + 1..events.len()).filter(|idx| Self::same_capture(source, &events[*idx]));
+        Self::first_match(index, candidates, events, source, rule, steps)
+    }
+
+    /// Whether `candidate` is a row of the source's Capture: always for ordinary
+    /// logs; in a merged log, a row of the source's Node or a Merged row whose
+    /// Anchor includes that Node
+    fn same_capture(source: &Trace, candidate: &Trace) -> bool {
+        match source.node() {
+            Some(node) => candidate.line_in(node).is_some(),
+            None => candidate.node().is_none(),
+        }
+    }
+
+    /// Whether `candidate` is on the same side of the source in the merged log as in
+    /// the source's Capture. The gNB order can move UE rows; a link across such a
+    /// move would pair rows that the UE logged the other way round.
+    fn keeps_capture_order(source_index: usize, source: &Trace, candidate_index: usize, candidate: &Trace) -> bool {
+        let Some(node) = source.node() else {
+            return true;
+        };
+        match (source.line_in(node), candidate.line_in(node)) {
+            (Some(source_line), Some(candidate_line)) => (candidate_index < source_index) == (candidate_line < source_line),
+            _ => true,
+        }
     }
 
     /// First of the `window_size` candidates that matches the rule
     fn first_match(
+        source_index: usize,
         candidates: impl Iterator<Item = usize>,
         events: &[Trace],
         source: &Trace,
@@ -131,7 +155,10 @@ impl TraceMatcher {
         for idx in candidates.take(rule.window_size()) {
             *steps += 1;
             let candidate = &events[idx];
-            if candidate.layer == target_layer && rule.matches(source, candidate) {
+            if candidate.layer == target_layer
+                && rule.matches(source, candidate)
+                && Self::keeps_capture_order(source_index, source, idx, candidate)
+            {
                 return Some(idx);
             }
         }

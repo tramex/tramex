@@ -212,6 +212,12 @@ impl Trace {
         self.merged.as_ref().map(|merged| merged.node)
     }
 
+    /// Line of this row in the Capture of `node`, for rows of a merged log that
+    /// belong to that Node (a Merged row belongs to both Nodes of its Anchor)
+    pub fn line_in(&self, node: SourceLog) -> Option<usize> {
+        self.merged.as_ref().and_then(|merged| merged.line_in(node))
+    }
+
     /// Whether this row belongs to the gNB Backbone (always true for ordinary logs)
     pub fn is_backbone(&self) -> bool {
         self.node().is_none_or(|node| node == SourceLog::ENB)
