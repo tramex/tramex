@@ -18,26 +18,27 @@ pub(crate) struct OffsetCandidate {
     /// gNB time minus the other Node's time, in milliseconds
     pub(crate) residual_ms: i64,
     /// Whether the gNB sent it (the other Node logs it after the gNB)
-    pub(crate) downlink: bool,
-    /// What tells candidates apart: a radio slot, a PDU
-    pub(crate) place: u32,
+    pub(crate) sent_by_gnb: bool,
+    /// When it happened, to count distinct occasions: a radio slot, a PDU
+    pub(crate) occasion: u32,
 }
 
 /// Accept an offset only if one cluster of residuals at most [`CLUSTER_MS`] wide
-/// holds more than half of the `candidates`, covers `min_places` distinct places,
+/// holds more than half of the `candidates`, covers `min_occasions` distinct occasions,
 /// and no other cluster is half its size. A Node logs what it receives after the
-/// sender, so the offset is the midpoint of the downlink and uplink medians within
+/// sender, so the offset is the midpoint of the medians of what the gNB sent and
+/// what it received, within
 /// the cluster (one median when the cluster has a single direction).
 ///
 /// # Errors
 ///
 /// Says why no offset can be trusted, naming the candidates `what` and their
-/// places `places`.
+/// occasions `occasions`.
 pub(crate) fn estimate(
     mut candidates: Vec<OffsetCandidate>,
-    min_places: usize,
+    min_occasions: usize,
     what: &str,
-    places: &str,
+    occasions: &str,
 ) -> Result<OffsetEstimate, String> {
     candidates.sort_unstable();
     if candidates.is_empty() {
@@ -51,28 +52,28 @@ pub(crate) fn estimate(
         .copied()
         .collect();
     let rival = densest_cluster(&others).len();
-    let mut distinct: Vec<u32> = cluster.iter().map(|candidate| candidate.place).collect();
+    let mut distinct: Vec<u32> = cluster.iter().map(|candidate| candidate.occasion).collect();
     distinct.sort_unstable();
     distinct.dedup();
     let summary = format!(
-        "{} of {} {what} agree, over {} {places}; the next cluster has {rival}",
+        "{} of {} {what} agree, over {} {occasions}; the next cluster has {rival}",
         cluster.len(),
         candidates.len(),
         distinct.len()
     );
-    if distinct.len() < min_places || cluster.len() * 2 <= candidates.len() || rival * 2 >= cluster.len() {
+    if distinct.len() < min_occasions || cluster.len() * 2 <= candidates.len() || rival * 2 >= cluster.len() {
         return Err(summary);
     }
-    let median = |downlink: bool| {
+    let median = |sent_by_gnb: bool| {
         let residuals: Vec<i64> = cluster
             .iter()
-            .filter(|candidate| candidate.downlink == downlink)
+            .filter(|candidate| candidate.sent_by_gnb == sent_by_gnb)
             .map(|candidate| candidate.residual_ms)
             .collect();
         (!residuals.is_empty()).then(|| residuals[residuals.len() / 2])
     };
     let offset_ms = match (median(true), median(false)) {
-        (Some(down), Some(up)) => (down + up).div_euclid(2),
+        (Some(sent), Some(received)) => (sent + received).div_euclid(2),
         (Some(one), None) | (None, Some(one)) => one,
         (None, None) => unreachable!("the cluster is not empty"),
     };

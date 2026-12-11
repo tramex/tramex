@@ -634,7 +634,7 @@ fn ngap(time: &str, header: &str, nas: &str, hex: Option<&str>, indent: usize) -
     )
 }
 
-/// gNB-side and core-side copies of one Uplink NAS transport, the core clock `skew_ms` ahead
+/// gNB-side and core-side copies of one Uplink NAS transport, logged at these times
 fn uplink_nas(gnb_time: &str, core_time: &str, nas: &str) -> (String, String) {
     (
         ngap(
@@ -649,20 +649,10 @@ fn uplink_nas(gnb_time: &str, core_time: &str, nas: &str) -> (String, String) {
 }
 
 /// Merge gNB and core Captures made of these PDU pairs, with `options`
-fn merge_ngap(
-    pairs: &[(String, String)],
-    extra_core: &str,
-    options: &MergeOptions,
-) -> Result<tramex_merge::MergeOutput, MergeError> {
+fn merge_ngap(pairs: &[(String, String)], options: &MergeOptions) -> Result<tramex_merge::MergeOutput, MergeError> {
     let gnb: String = pairs.iter().map(|(gnb, _)| gnb.as_str()).collect();
-    let mut core: String = pairs.iter().map(|(_, core)| core.as_str()).collect();
-    core.push_str(extra_core);
-    merge(
-        capture("ue.log", ""),
-        gnb_capture(&gnb),
-        capture("mme.log", Box::leak(core.into_boxed_str())),
-        options,
-    )
+    let core: String = pairs.iter().map(|(_, core)| core.as_str()).collect();
+    merge(capture("ue.log", ""), gnb_capture(&gnb), capture("mme.log", &core), options)
 }
 
 /// Prefix of each row of a merged log
@@ -686,7 +676,7 @@ fn three_uplinks() -> Vec<(String, String)> {
 #[test]
 fn ngap_pdus_seen_by_gnb_and_core_become_merged_rows() {
     // The NAS values differ although the message names repeat: each finds its own copy.
-    let out = merge_ngap(&three_uplinks(), "", &MergeOptions::default()).expect("merge succeeds");
+    let out = merge_ngap(&three_uplinks(), &MergeOptions::default()).expect("merge succeeds");
     assert_eq!(
         row_prefixes(&out.text),
         vec!["GNB line=2 mme_line=1", "GNB line=8 mme_line=6", "GNB line=14 mme_line=11"]
@@ -704,7 +694,7 @@ fn complete_wire_bytes_that_disagree_are_not_a_pair() {
         "    initiatingMessage",
         &format!("    0000:  {:<49}  ..@B\n    initiatingMessage", "00 2e 40 42"),
     );
-    let out = merge_ngap(&pairs, "", &ALIGNED).expect("merge succeeds");
+    let out = merge_ngap(&pairs, &ALIGNED).expect("merge succeeds");
     assert_eq!(out.report.ngap_anchors, 2);
     assert!(
         row_prefixes(&out.text).contains(&"MME line=6"),
@@ -717,16 +707,26 @@ fn complete_wire_bytes_that_disagree_are_not_a_pair() {
 fn a_truncated_body_is_not_a_pair() {
     let mut pairs = three_uplinks();
     pairs[1].1 = pairs[1].1.replace("      value '7E02'H\n", "      value '7E02'H\n    ...\n");
-    let out = merge_ngap(&pairs, "", &ALIGNED).expect("merge succeeds");
+    let out = merge_ngap(&pairs, &ALIGNED).expect("merge succeeds");
     assert_eq!(out.report.ngap_anchors, 2);
+    assert!(
+        row_prefixes(&out.text).contains(&"GNB line=8"),
+        "{:?}",
+        row_prefixes(&out.text)
+    );
 }
 
 #[test]
 fn pdus_logged_in_the_same_direction_by_both_nodes_are_not_a_pair() {
     let mut pairs = three_uplinks();
     pairs[1].1 = pairs[1].1.replace("FROM 01de", "TO 01de");
-    let out = merge_ngap(&pairs, "", &ALIGNED).expect("merge succeeds");
+    let out = merge_ngap(&pairs, &ALIGNED).expect("merge succeeds");
     assert_eq!(out.report.ngap_anchors, 2);
+    assert!(
+        row_prefixes(&out.text).contains(&"GNB line=8"),
+        "{:?}",
+        row_prefixes(&out.text)
+    );
 }
 
 #[test]
@@ -762,15 +762,18 @@ fn a_manual_core_offset_replaces_the_estimate() {
         ue_offset_ms: None,
         mme_offset_ms: Some(-2),
     };
-    let out = merge_ngap(&three_uplinks(), "", &options).expect("merge succeeds");
+    let out = merge_ngap(&three_uplinks(), &options).expect("merge succeeds");
     assert_eq!(out.report.mme_offset_ms, -2);
     assert_eq!(out.report.mme_offset, OffsetProvenance::Manual);
-    assert_eq!(out.report.ngap_anchors, 3);
+    assert_eq!(
+        row_prefixes(&out.text),
+        vec!["GNB line=2 mme_line=1", "GNB line=8 mme_line=6", "GNB line=14 mme_line=11"]
+    );
 }
 
 #[test]
 fn without_a_core_estimate_or_offset_the_merge_stops() {
-    let err = merge_ngap(&three_uplinks()[..2], "", &MergeOptions::default()).expect_err("two pairs are not enough");
+    let err = merge_ngap(&three_uplinks()[..2], &MergeOptions::default()).expect_err("two pairs are not enough");
     assert!(matches!(err, MergeError::NoClockOffset { .. }), "{err:?}");
     assert!(err.to_string().contains("gNB↔MME"), "{err}");
     assert!(err.to_string().contains("--mme-offset-ms"), "{err}");
@@ -781,6 +784,41 @@ fn a_hex_dump_whose_text_column_ends_in_dots_is_not_a_truncation() {
     let mut pairs = three_uplinks();
     // Real dump line: bytes 0x20 0x01 0xdf 0x00 print as " ...".
     pairs[1].0 = pairs[1].0.replace("  ..@A\n", "  .,@......... ...\n");
-    let out = merge_ngap(&pairs, "", &ALIGNED).expect("merge succeeds");
+    let out = merge_ngap(&pairs, &ALIGNED).expect("merge succeeds");
     assert_eq!(out.report.ngap_anchors, 3);
+}
+
+#[test]
+fn repeated_ngap_names_close_in_time_pair_by_payload() {
+    // Two Uplink NAS transports 5 ms apart: only the payload tells them apart.
+    let pairs = [
+        uplink_nas("10:00:00.000", "10:00:00.001", "7E01"),
+        uplink_nas("10:00:00.005", "10:00:00.006", "7E02"),
+        uplink_nas("10:00:00.200", "10:00:00.201", "7E03"),
+    ];
+    let gnb: String = pairs.iter().map(|(gnb, _)| gnb.as_str()).collect();
+    // The core logged the first two the other way round.
+    let core = format!("{}{}{}", pairs[1].1, pairs[0].1, pairs[2].1);
+    let out = merge(capture("ue.log", ""), gnb_capture(&gnb), capture("mme.log", &core), &ALIGNED).expect("merge succeeds");
+    assert_eq!(
+        row_prefixes(&out.text),
+        vec!["GNB line=2 mme_line=6", "GNB line=8 mme_line=1", "GNB line=14 mme_line=11"]
+    );
+}
+
+#[test]
+fn equal_wire_bytes_pair_whatever_the_decoded_text() {
+    let mut pairs = three_uplinks();
+    // Both Nodes logged the same bytes; the core decoded them differently.
+    pairs[1].1 = pairs[1].1.replace(
+        "    initiatingMessage",
+        &format!("    0000:  {:<49}  ..@A\n    initiatingMessage", "00 2e 40 41"),
+    );
+    pairs[1].1 = pairs[1].1.replace("procedureCode id-UplinkNASTransport", "procedureCode 46");
+    let out = merge_ngap(&pairs, &ALIGNED).expect("merge succeeds");
+    assert!(
+        row_prefixes(&out.text).contains(&"GNB line=8 mme_line=6"),
+        "{:?}",
+        row_prefixes(&out.text)
+    );
 }

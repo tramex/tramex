@@ -296,8 +296,8 @@ pub(crate) fn estimate_offset(gnb: (&[Row], &[&str]), ue: (&[Row], &[&str])) -> 
                 .agree_when_logged(gnb_header, ue_header)
                 .then_some(OffsetCandidate {
                     residual_ms: gnb_ms - ue_ms,
-                    downlink: signature.direction == "DL",
-                    place: u32::from(signature.frame) << 8 | u32::from(signature.slot),
+                    sent_by_gnb: signature.direction == "DL",
+                    occasion: u32::from(signature.frame) << 8 | u32::from(signature.slot),
                 })
         })
         .collect();
@@ -361,25 +361,4 @@ pub(crate) fn find_anchors(gnb: &[Option<PhyRow<'_>>], ue: &[Option<PhyRow<'_>>]
         .collect();
     anchors.per_channel.sort();
     anchors
-}
-
-/// Header fields of the counterpart that the Backbone header lacks or reports
-/// differently. A key the counterpart repeats is left out rather than guessed.
-pub(crate) fn extra_fields<'a>(backbone: &[(&str, &str)], counterpart: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
-    let value_in = |fields: &[(&str, &str)], key: &str| {
-        fields
-            .iter()
-            .find_map(|(name, value)| (*name == key).then_some(*value).map(str::to_string))
-    };
-    counterpart
-        .iter()
-        .filter(|(key, value)| {
-            !key.is_empty()
-                && !value.is_empty()
-                && !value.contains('|')
-                && counterpart.iter().filter(|(other, _)| other == key).count() == 1
-                && value_in(backbone, key).as_deref() != Some(*value)
-        })
-        .copied()
-        .collect()
 }

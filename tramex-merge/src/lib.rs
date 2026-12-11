@@ -36,7 +36,7 @@ use tramex_tools::interface::interface_file::merged::MARKER;
 
 use capture::{Node, Row, read_rows};
 use offset::OffsetEstimate;
-use phy::{PhyRow, extra_fields, place_on_radio_grid};
+use phy::{PhyRow, place_on_radio_grid};
 
 /// One Anchor: a gNB row and the row of another Node that record the same event
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,8 +47,68 @@ pub(crate) struct Anchor {
     pub(crate) counterpart: usize,
 }
 
-/// The other row of an Anchor, with the header fields it adds to the Merged row
-type Counterpart<'a> = (&'a Row, Vec<(&'a str, &'a str)>);
+/// The other row of an Anchor, as written into its Merged row
+#[derive(Clone)]
+struct Counterpart<'a> {
+    /// The other Node's row
+    row: &'a Row,
+    /// Its header fields that the gNB header lacks or reports differently
+    extra_fields: Vec<(&'a str, &'a str)>,
+}
+
+impl<'a> Counterpart<'a> {
+    /// The counterpart `row`, given both rows' header fields (`None` when a row
+    /// has none to compare)
+    fn new(row: &'a Row, gnb_fields: Option<&[(&str, &str)]>, fields: Option<&[(&'a str, &'a str)]>) -> Self {
+        let extra_fields = match (gnb_fields, fields) {
+            (Some(gnb_fields), Some(fields)) => extra_fields(gnb_fields, fields),
+            _ => Vec::new(),
+        };
+        Self { row, extra_fields }
+    }
+}
+
+/// Header fields of the counterpart that the Backbone header lacks or reports
+/// differently. A key the counterpart repeats is left out rather than guessed.
+fn extra_fields<'a>(backbone: &[(&str, &str)], counterpart: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    let value_in = |fields: &[(&str, &str)], key: &str| {
+        fields
+            .iter()
+            .find_map(|(name, value)| (*name == key).then_some(*value).map(str::to_string))
+    };
+    counterpart
+        .iter()
+        .filter(|(key, value)| {
+            !key.is_empty()
+                && !value.is_empty()
+                && !value.contains('|')
+                && counterpart.iter().filter(|(other, _)| other == key).count() == 1
+                && value_in(backbone, key).as_deref() != Some(*value)
+        })
+        .copied()
+        .collect()
+}
+
+/// The link between the gNB and another Node, as named in a failed merge
+#[derive(Debug, Clone, Copy)]
+struct ClockLink {
+    /// The two Nodes, such as `UE↔gNB`
+    name: &'static str,
+    /// Option that sets the offset by hand
+    option: &'static str,
+}
+
+/// The UE↔gNB link
+const UE_LINK: ClockLink = ClockLink {
+    name: "UE↔gNB",
+    option: "--ue-offset-ms",
+};
+
+/// The gNB↔core link
+const MME_LINK: ClockLink = ClockLink {
+    name: "gNB↔MME",
+    option: "--mme-offset-ms",
+};
 
 /// Number of Anchors whose counterpart row comes before the counterpart row of an
 /// Anchor earlier in the Backbone: there the gNB order wins over the other Capture
@@ -294,15 +354,23 @@ fn write_block(text: &mut String, prefix: &str, lines: &[&str], row: &Row) {
     }
 }
 
-/// Prefix of a row: its Node, its line, the line of its counterpart for a
-/// Merged row (`ue_line=`, `mme_line=`) and, for PHY rows, its SFN epoch
-fn prefix(row: &Row, counterpart: Option<&Row>, phy: Option<&PhyRow<'_>>) -> String {
+/// Prefix of a row: its Node and its line; for a Merged row, its counterpart's
+/// line (`ue_line=`, `mme_line=`); for PHY rows, the SFN epoch; then the
+/// counterpart's extra fields (`ue_<key>=`, `mme_<key>=`)
+fn prefix(row: &Row, counterpart: Option<&Counterpart<'_>>, phy: Option<&PhyRow<'_>>) -> String {
     let mut prefix = format!("{} line={}", row.node.label(), row.line());
-    if let Some(other) = counterpart {
-        prefix.push_str(&format!(" {}_line={}", other.node.label().to_lowercase(), other.line()));
+    if let Some(counterpart) = counterpart {
+        let node = counterpart.row.node.field_prefix();
+        prefix.push_str(&format!(" {node}_line={}", counterpart.row.line()));
     }
     if let Some(phy) = phy {
         prefix.push_str(&format!(" hfn={}", phy.hfn));
+    }
+    if let Some(counterpart) = counterpart {
+        let node = counterpart.row.node.field_prefix();
+        for (key, value) in &counterpart.extra_fields {
+            prefix.push_str(&format!(" {node}_{key}={value}"));
+        }
     }
     prefix
 }
@@ -324,14 +392,17 @@ fn clock_offset(
     manual: Option<i64>,
     rows: &[Row],
     estimate: impl FnOnce() -> Result<OffsetEstimate, String>,
-    link: &'static str,
-    option: &'static str,
+    link: ClockLink,
 ) -> Result<(i64, OffsetProvenance), MergeError> {
     match manual {
         Some(offset_ms) => Ok((offset_ms, OffsetProvenance::Manual)),
         None if rows.is_empty() => Ok((0, OffsetProvenance::NotNeeded)),
         None => {
-            let estimate = estimate().map_err(|reason| MergeError::NoClockOffset { link, reason, option })?;
+            let estimate = estimate().map_err(|reason| MergeError::NoClockOffset {
+                link: link.name,
+                reason,
+                option: link.option,
+            })?;
             Ok((
                 estimate.offset_ms,
                 OffsetProvenance::Estimated {
@@ -367,16 +438,14 @@ pub fn merge(
         options.ue_offset_ms,
         &ue_rows,
         || phy::estimate_offset((&gnb_rows, gnb_lines), (&ue_rows, ue_lines)),
-        "UE↔gNB",
-        "--ue-offset-ms",
+        UE_LINK,
     )?;
     let gnb_pdus = ngap::pdus(Node::Gnb, &gnb_rows, gnb_lines);
     let (mme_offset_ms, mme_offset) = clock_offset(
         options.mme_offset_ms,
         &mme_rows,
         || ngap::estimate_offset(&gnb_pdus, &ngap::pdus(Node::Mme, &mme_rows, mme_lines)),
-        "gNB↔MME",
-        "--mme-offset-ms",
+        MME_LINK,
     )?;
     shift(&mut ue_rows, ue_offset_ms);
     shift(&mut mme_rows, mme_offset_ms);
@@ -386,25 +455,21 @@ pub fn merge(
     let mme_pdus = ngap::pdus(Node::Mme, &mme_rows, mme_lines);
     let ngap_anchors = ngap::find_anchors(&gnb_pdus, &mme_pdus);
 
-    // The counterpart of each gNB row that is one side of an Anchor, with the
-    // header fields it adds to the Merged row
+    // The counterpart of each gNB row that is one side of an Anchor
     let mut counterpart_of_gnb: Vec<Option<Counterpart<'_>>> = vec![None; gnb_rows.len()];
     for anchor in &phy_anchors.pairs {
-        let extra = match (&gnb_phy[anchor.gnb], &ue_phy[anchor.counterpart]) {
-            (Some(gnb_phy_row), Some(ue_phy_row)) => extra_fields(&gnb_phy_row.header.fields, &ue_phy_row.header.fields),
-            _ => Vec::new(),
-        };
-        counterpart_of_gnb[anchor.gnb] = Some((&ue_rows[anchor.counterpart], extra));
+        counterpart_of_gnb[anchor.gnb] = Some(Counterpart::new(
+            &ue_rows[anchor.counterpart],
+            gnb_phy[anchor.gnb].as_ref().map(|phy| &phy.header.fields[..]),
+            ue_phy[anchor.counterpart].as_ref().map(|phy| &phy.header.fields[..]),
+        ));
     }
     for anchor in &ngap_anchors.pairs {
-        let extra = match (
-            ngap::pdu_at(&gnb_pdus, anchor.gnb),
-            ngap::pdu_at(&mme_pdus, anchor.counterpart),
-        ) {
-            (Some(gnb_pdu), Some(mme_pdu)) => extra_fields(&gnb_pdu.fields, &mme_pdu.fields),
-            _ => Vec::new(),
-        };
-        counterpart_of_gnb[anchor.gnb] = Some((&mme_rows[anchor.counterpart], extra));
+        counterpart_of_gnb[anchor.gnb] = Some(Counterpart::new(
+            &mme_rows[anchor.counterpart],
+            ngap::pdu_at(&gnb_pdus, anchor.gnb).map(|pdu| &pdu.fields[..]),
+            ngap::pdu_at(&mme_pdus, anchor.counterpart).map(|pdu| &pdu.fields[..]),
+        ));
     }
 
     // UE and core rows, grouped by the Backbone row they go before
@@ -448,14 +513,7 @@ pub fn merge(
             break;
         };
         let gnb_phy_row = gnb_phy[gnb_idx].as_ref();
-        let counterpart = counterpart_of_gnb[gnb_idx].as_ref();
-        let mut gnb_prefix = prefix(gnb_row, counterpart.map(|(row, _)| *row), gnb_phy_row);
-        if let Some((row, extra)) = counterpart {
-            let node = row.node.label().to_lowercase();
-            for (key, value) in extra {
-                gnb_prefix.push_str(&format!(" {node}_{key}={value}"));
-            }
-        }
+        let gnb_prefix = prefix(gnb_row, counterpart_of_gnb[gnb_idx].as_ref(), gnb_phy_row);
         write_block(&mut text, &gnb_prefix, gnb_lines, gnb_row);
     }
 

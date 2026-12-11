@@ -10,8 +10,8 @@ Tramex's association walks the rows next to a row in file order to find its carr
 
 ## Decision
 
-- **Display:** the merged log follows the **Backbone** (gNB) order. **Merged rows** sit at the gNB row's position. Other UE rows stay after the Anchor they follow in the UE **Capture**, are placed by time, and never move past the next Anchor. Core rows are placed by time only.
-- **Association:** each row is associated within its own Node's **Capture order**, not the file order. A Merged row belongs to both Nodes and appears in each Node's order at its line in that Node's Capture (`line=`, `ue_line=`). The search window counts only that Node's rows.
+- **Display:** the merged log follows the **Backbone** (gNB) order. **Merged rows** sit at the gNB row's position. Other UE and core rows stay after the Anchor they follow in their own **Capture** (PHY Anchors for the UE, NGAP Anchors for the core), are placed by time, and never move past the next Anchor. (Updated by ticket 04: core rows were first placed by time only.)
+- **Association:** each row is associated within its own Node's **Capture order**, not the file order. A Merged row belongs to both Nodes and appears in each Node's order at its line in that Node's Capture (`line=`, `ue_line=`, `mme_line=`). The search window counts only that Node's rows.
 - **A Merged row seen from the UE:** its header is the gNB's. Two gNB-side facts are ignored when a UE row searches for its carrier:
   - the UE id, which is local to each Node (the merger already matched the RNTI);
   - a gNB `crc=FAIL` on a PUSCH: the UE still sent its data on it.

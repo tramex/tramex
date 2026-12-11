@@ -24,6 +24,15 @@ pub(crate) enum Node {
 }
 
 impl Node {
+    /// Prefix of the fields a Merged row takes from this Node (`ue_line=`, `mme_<key>=`)
+    pub(crate) fn field_prefix(self) -> &'static str {
+        match self {
+            Node::Gnb => "gnb",
+            Node::Ue => "ue",
+            Node::Mme => "mme",
+        }
+    }
+
     /// Prefix label of the Node, shared with the merged-log reader
     pub(crate) fn label(self) -> &'static str {
         node_label(match self {

@@ -17,15 +17,13 @@ const OFFSET_MIN_PDUS: usize = 3;
 /// `hh `, with one extra space after the eighth
 const HEX_COLUMNS: usize = 49;
 
-/// What identifies one NGAP PDU on both sides of the N2 link
+/// The procedure of an NGAP PDU, which both Nodes must agree on
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct PduKey {
+struct Procedure {
     /// Whether the PDU went from the gNB to the core
     uplink: bool,
     /// Message name, such as `Uplink NAS transport`
     name: String,
-    /// Decoded ASN.1 body, without the hex dump and without whitespace
-    body: Vec<String>,
 }
 
 /// One NGAP PDU of a Capture
@@ -36,16 +34,19 @@ pub(crate) struct NgapPdu<'a> {
     /// Corrected time, in milliseconds
     corrected_ms: i64,
     /// What it must share with its counterpart
-    key: PduKey,
+    procedure: Procedure,
     /// Wire bytes, when the Node logged a hex dump
     wire: Option<Vec<u8>>,
+    /// Decoded ASN.1 body without whitespace, unless absent or truncated
+    body: Option<Vec<String>>,
     /// `key=value` fields of the header
     pub(crate) fields: Vec<(&'a str, &'a str)>,
 }
 
 impl<'a> NgapPdu<'a> {
-    /// Read the NGAP row at `row`, if it is one. `None` for a truncated PDU: it
-    /// can never be shown to be the same as another.
+    /// Read the NGAP row at `row`, if it is one. `None` when neither its wire
+    /// bytes nor its full decoded body were logged: it can never be shown to be
+    /// the same as another PDU.
     fn parse(node: Node, row: usize, rows: &[Row], lines: &[&'a str]) -> Option<Self> {
         let range = rows[row].lines.clone();
         let mut tokens = lines[range.start].split_whitespace();
@@ -70,6 +71,7 @@ impl<'a> NgapPdu<'a> {
             .collect::<Vec<_>>()
             .join(" ");
         let mut body = Vec::new();
+        let mut truncated = false;
         let mut wire: Vec<u8> = Vec::new();
         for line in &lines[range.start + 1..range.end] {
             let trimmed = line.trim();
@@ -77,28 +79,32 @@ impl<'a> NgapPdu<'a> {
                 // A dump's text column can end in " ..." (non-printable bytes).
                 wire.extend(bytes);
             } else if trimmed == "..." || trimmed.ends_with(" ...") {
-                return None;
+                truncated = true;
             } else if !trimmed.is_empty() {
                 body.push(trimmed.split_whitespace().collect());
             }
         }
-        if body.is_empty() {
+        let wire = (!wire.is_empty()).then_some(wire);
+        let body = (!truncated && !body.is_empty()).then_some(body);
+        if wire.is_none() && body.is_none() {
             return None;
         }
         Some(Self {
             row,
             corrected_ms: rows[row].corrected_ms,
-            key: PduKey { uplink, name, body },
-            wire: (!wire.is_empty()).then_some(wire),
+            procedure: Procedure { uplink, name },
+            wire,
+            body,
             fields,
         })
     }
 
-    /// Whether the wire bytes agree, where both Nodes logged them
-    fn same_wire(&self, other: &Self) -> bool {
+    /// Whether the payloads are the same: the wire bytes when both Nodes logged
+    /// them, otherwise the full decoded body
+    fn same_payload(&self, other: &Self) -> bool {
         match (&self.wire, &other.wire) {
             (Some(one), Some(other)) => one == other,
-            _ => true,
+            _ => self.body.is_some() && self.body == other.body,
         }
     }
 }
@@ -125,35 +131,71 @@ pub(crate) fn pdus<'a>(node: Node, rows: &[Row], lines: &[&'a str]) -> Vec<NgapP
         .collect()
 }
 
-/// PDUs of one Capture by key
-fn buckets<'p, 'a>(pdus: &'p [NgapPdu<'a>]) -> HashMap<&'p PduKey, Vec<&'p NgapPdu<'a>>> {
-    let mut buckets: HashMap<&PduKey, Vec<&NgapPdu<'a>>> = HashMap::new();
+/// PDUs of one Capture by procedure, in Capture order (so by corrected time)
+fn by_procedure<'p, 'a>(pdus: &'p [NgapPdu<'a>]) -> HashMap<&'p Procedure, Vec<&'p NgapPdu<'a>>> {
+    let mut buckets: HashMap<&Procedure, Vec<&NgapPdu<'a>>> = HashMap::new();
     for pdu in pdus {
-        buckets.entry(&pdu.key).or_default().push(pdu);
+        buckets.entry(&pdu.procedure).or_default().push(pdu);
     }
     buckets
 }
 
+/// PDU pairs that are each other's only candidate: same procedure, same payload
+/// and, with a `window_ms`, logged that close on the corrected timeline. Also
+/// returns the number of gNB PDUs with more than one candidate.
+fn reciprocal_pairs<'p, 'a>(
+    gnb: &'p [NgapPdu<'a>],
+    core: &'p [NgapPdu<'a>],
+    window_ms: Option<i64>,
+) -> (Vec<(&'p NgapPdu<'a>, &'p NgapPdu<'a>)>, usize) {
+    /// Candidates for `pdu` among `others`, sorted by corrected time
+    fn candidates<'p, 'a>(pdu: &NgapPdu<'_>, others: &[&'p NgapPdu<'a>], window_ms: Option<i64>) -> Vec<&'p NgapPdu<'a>> {
+        let range = match window_ms {
+            Some(window_ms) => {
+                others.partition_point(|other| other.corrected_ms < pdu.corrected_ms - window_ms)
+                    ..others.partition_point(|other| other.corrected_ms <= pdu.corrected_ms + window_ms)
+            }
+            None => 0..others.len(),
+        };
+        others[range]
+            .iter()
+            .filter(|other| pdu.same_payload(other))
+            .copied()
+            .collect()
+    }
+    let (gnb_buckets, core_buckets) = (by_procedure(gnb), by_procedure(core));
+    let mut pairs = Vec::new();
+    let mut ambiguous = 0;
+    for (procedure, gnb_pdus) in &gnb_buckets {
+        let Some(core_pdus) = core_buckets.get(procedure) else {
+            continue;
+        };
+        for gnb_pdu in gnb_pdus {
+            match candidates(gnb_pdu, core_pdus, window_ms)[..] {
+                [core_pdu] if candidates(core_pdu, gnb_pdus, window_ms).len() == 1 => pairs.push((*gnb_pdu, core_pdu)),
+                [] => {}
+                _ => ambiguous += 1,
+            }
+        }
+    }
+    (pairs, ambiguous)
+}
+
 /// Estimate the offset to add to the core clock to match the gNB clock, from
-/// PDUs logged once by each Node with the same payload, as described in
-/// [`offset::estimate`] with at least [`OFFSET_MIN_PDUS`] PDUs.
+/// PDUs that are each other's only candidate in the whole Captures, as described
+/// in [`offset::estimate`] with at least [`OFFSET_MIN_PDUS`] PDUs.
 ///
 /// # Errors
 ///
 /// Says why no offset can be trusted.
 pub(crate) fn estimate_offset(gnb: &[NgapPdu<'_>], core: &[NgapPdu<'_>]) -> Result<OffsetEstimate, String> {
-    let core_buckets = buckets(core);
-    let candidates = buckets(gnb)
+    let (pairs, _) = reciprocal_pairs(gnb, core, None);
+    let candidates = pairs
         .into_iter()
-        .filter_map(|(key, gnb_pdus)| {
-            let ([gnb_pdu], Some([core_pdu])) = (&gnb_pdus[..], core_buckets.get(key).map(Vec::as_slice)) else {
-                return None;
-            };
-            gnb_pdu.same_wire(core_pdu).then(|| OffsetCandidate {
-                residual_ms: gnb_pdu.corrected_ms - core_pdu.corrected_ms,
-                downlink: !key.uplink,
-                place: u32::try_from(gnb_pdu.row).unwrap_or(u32::MAX),
-            })
+        .map(|(gnb_pdu, core_pdu)| OffsetCandidate {
+            residual_ms: gnb_pdu.corrected_ms - core_pdu.corrected_ms,
+            sent_by_gnb: gnb_pdu.procedure.uplink,
+            occasion: u32::try_from(gnb_pdu.row).unwrap_or(u32::MAX),
         })
         .collect();
     offset::estimate(candidates, OFFSET_MIN_PDUS, "NGAP PDUs logged once by each Node", "PDUs")
@@ -164,51 +206,24 @@ pub(crate) fn estimate_offset(gnb: &[NgapPdu<'_>], core: &[NgapPdu<'_>]) -> Resu
 pub(crate) struct NgapAnchors {
     /// The Anchors, by gNB row (counterpart: the core row)
     pub(crate) pairs: Vec<Anchor>,
-    /// PDUs left unmerged because more than one counterpart was in the window
+    /// gNB PDUs left unmerged because more than one core PDU could be theirs
     pub(crate) ambiguous_pdus: usize,
 }
 
-/// Find the NGAP Anchors: a gNB PDU and a core PDU with the same key and
-/// compatible wire bytes, each the only such candidate of the other within
+/// Find the NGAP Anchors: a gNB PDU and a core PDU of the same procedure and
+/// payload, each the only such candidate of the other within
 /// [`ANCHOR_WINDOW_MS`] on the corrected timeline
 pub(crate) fn find_anchors(gnb: &[NgapPdu<'_>], core: &[NgapPdu<'_>]) -> NgapAnchors {
-    let core_buckets = buckets(core);
-    let gnb_buckets = buckets(gnb);
-    let candidates = |pdu: &NgapPdu<'_>, others: Option<&Vec<&NgapPdu<'_>>>| -> Vec<usize> {
-        others
-            .into_iter()
-            .flatten()
-            .filter(|other| (other.corrected_ms - pdu.corrected_ms).abs() <= ANCHOR_WINDOW_MS && pdu.same_wire(other))
-            .map(|other| other.row)
-            .collect()
-    };
-    let mut anchors = NgapAnchors::default();
-    for (key, gnb_pdus) in &gnb_buckets {
-        let Some(core_pdus) = core_buckets.get(key) else {
-            continue;
-        };
-        for gnb_pdu in gnb_pdus {
-            let core_candidates = candidates(gnb_pdu, Some(core_pdus));
-            let [core_row] = core_candidates[..] else {
-                if core_candidates.len() > 1 {
-                    anchors.ambiguous_pdus += 1;
-                }
-                continue;
-            };
-            let core_pdu = core_pdus.iter().find(|pdu| pdu.row == core_row).copied();
-            let gnb_candidates = core_pdu.map(|core_pdu| candidates(core_pdu, gnb_buckets.get(key)));
-            if gnb_candidates.as_deref() == Some(&[gnb_pdu.row]) {
-                anchors.pairs.push(Anchor {
-                    gnb: gnb_pdu.row,
-                    counterpart: core_row,
-                });
-            } else {
-                anchors.ambiguous_pdus += 1;
-            }
-        }
-    }
-    anchors.pairs.sort_unstable();
-    anchors
+    let (pairs, ambiguous_pdus) = reciprocal_pairs(gnb, core, Some(ANCHOR_WINDOW_MS));
+    let mut pairs: Vec<Anchor> = pairs
+        .into_iter()
+        .map(|(gnb_pdu, core_pdu)| Anchor {
+            gnb: gnb_pdu.row,
+            counterpart: core_pdu.row,
+        })
+        .collect();
+    pairs.sort_unstable();
+    NgapAnchors { pairs, ambiguous_pdus }
 }
 
 /// The PDU at row `row`, if that row is one
