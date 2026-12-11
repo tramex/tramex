@@ -9,7 +9,7 @@ use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
 use crate::panels::{HfnTracker, NAVIGATE_REQUEST_ID};
 use crate::theme::ThemeColors;
 use egui::{Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
-use tramex_tools::interface::parser::parser_phy::PHYInfos;
+use tramex_tools::interface::parser::parser_phy::{PHYChannelData, PHYChannelType, PHYInfos};
 use tramex_tools::{data::AdditionalInfos, data::Trace, errors::TramexError};
 
 /// Number of PRBs (rows) - typical 5G NR bandwidth
@@ -206,6 +206,8 @@ impl SlotGrid {
 struct CachedPHYEvent {
     /// Index in the events vector
     trace_index: usize,
+    /// (PRB, symbol) cells of a PDCCH, resolved from the cell state when the event was added
+    pdcch_cells: Vec<(u16, u16)>,
     /// Hyper frame number
     hfn: u32,
     /// Parsed PHY information
@@ -524,6 +526,14 @@ impl ResourceBlocks {
             }
 
             let slot_idx = event_global_slot - self.start_slot;
+
+            // PDCCH: cells were resolved when the event was added (empty if its configuration is unknown)
+            if matches!(phy.channel_data, PHYChannelData::Pdcch { .. }) {
+                for &(prb, symb) in &event.pdcch_cells {
+                    self.slots[slot_idx].set(prb.into(), symb.into(), ResourceType::Pdcch, Some(event.trace_index));
+                }
+                continue;
+            }
             let slot = &mut self.slots[slot_idx];
 
             // Map PHY channel to resource type
@@ -1032,10 +1042,28 @@ impl ResourceBlocks {
                                 tramex_tools::interface::parser::parser_phy::PHYChannelType::PRACH => {
                                     "PRACH (Random Access)"
                                 }
+                                PHYChannelType::PDCCH => "PDCCH (DL Control)",
                                 _ => "Unknown",
                             };
 
-                            if self.view_mode == ViewMode::Symbol {
+                            if let PHYChannelData::Pdcch {
+                                ss_id: Some(ss_id),
+                                cce_index: Some(cce),
+                                al: Some(al),
+                                ..
+                            } = phy.channel_data
+                            {
+                                ui.label(format!(
+                                    "{}\nFrame {} | Slot {}\nSearch space {} | CCE {}-{} (AL {})",
+                                    channel_name,
+                                    phy.frame,
+                                    phy.slot,
+                                    ss_id,
+                                    cce,
+                                    (cce + u16::from(al)).saturating_sub(1),
+                                    al
+                                ));
+                            } else if self.view_mode == ViewMode::Symbol {
                                 ui.label(format!(
                                     "{}\nFrame {} | SubFrame {} | Slot {}\nPRB: {}-{} \nSymbols: {}-{}",
                                     channel_name,
@@ -1309,8 +1337,9 @@ impl ResourceBlocks {
         });
     }
 
-    /// Add a PHY event to the cache, unless its radio position is unknown
-    fn add_phy_event(&mut self, event: &Trace, trace_index: usize, phy_info: PHYInfos) {
+    /// Add a PHY event to the cache, unless its radio position is unknown. A PDCCH
+    /// comes with the (PRB, symbol) cells of its CORESET, resolved when it was added.
+    fn add_phy_event(&mut self, event: &Trace, trace_index: usize, pdcch_cells: Vec<(u16, u16)>, phy_info: PHYInfos) {
         let frame = phy_info.frame;
         let slot = phy_info.slot;
         let spf = self.slots_per_frame();
@@ -1329,6 +1358,7 @@ impl ResourceBlocks {
 
         self.phy_events.push(CachedPHYEvent {
             trace_index,
+            pdcch_cells,
             hfn,
             phy_info,
         });
@@ -1356,7 +1386,7 @@ impl ResourceBlocks {
 }
 
 impl EventSubscriber for ResourceBlocks {
-    fn on_event_added(&mut self, event: &Trace, index: usize, _context: &EventContext) {
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // Check if this is a PHY event with PDSCH/PUSCH info
         if let AdditionalInfos::PHYInfos(phy_info) = &event.additional_infos {
             // Only cache PDSCH/PUSCH events
@@ -1366,8 +1396,19 @@ impl EventSubscriber for ResourceBlocks {
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PUSCH
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PUCCH
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PRACH
+                    | tramex_tools::interface::parser::parser_phy::PHYChannelType::PDCCH
             ) {
-                self.add_phy_event(event, index, phy_info.clone());
+                // The context holds the configuration in force at this event: resolve the PDCCH location now
+                let pdcch_cells = match phy_info.channel_data {
+                    PHYChannelData::Pdcch {
+                        ss_id: Some(ss_id),
+                        cce_index: Some(cce_index),
+                        al: Some(al),
+                        ..
+                    } => context.cell_state.pdcch.cells(event.ue_id, ss_id, cce_index, al.into()),
+                    _ => Vec::new(),
+                };
+                self.add_phy_event(event, index, pdcch_cells, phy_info.clone());
             }
         }
     }
@@ -1467,7 +1508,7 @@ mod tests {
             if let AdditionalInfos::PHYInfos(phy) = &event.additional_infos
                 && phy.channel_type != tramex_tools::interface::parser::parser_phy::PHYChannelType::PDCCH
             {
-                panel.add_phy_event(event, index, phy.clone());
+                panel.add_phy_event(event, index, Vec::new(), phy.clone());
             }
         }
         panel

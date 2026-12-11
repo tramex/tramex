@@ -28,7 +28,7 @@ pub struct Parameters {
 
     /// Search window in traces for higher-layer to PHY relations
     pub phy_relation_search_window: usize,
-    
+
     /// Maximum number of arrows kept in the HARQ panel buffer
     pub harq_max_arrows: usize,
 

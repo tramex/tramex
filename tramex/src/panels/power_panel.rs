@@ -722,11 +722,13 @@ mod tests {
         use tramex_tools::interface::layer::Layers;
         use tramex_tools::interface::parse_config::FileMetadata;
         let (layers, metadata) = (Layers::all_debug(), FileMetadata::default());
+        let cell_state = tramex_tools::interface::cell_state::CellState::default();
         let context = |current_index| EventContext {
             all_events: events,
             current_index,
             layers: &layers,
             metadata: &metadata,
+            cell_state: &cell_state,
         };
         let mut panel = PowerPanel::new();
         for (index, event) in events.iter().enumerate() {

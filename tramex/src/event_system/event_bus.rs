@@ -2,6 +2,7 @@
 
 use egui;
 use tramex_tools::data::Trace;
+use tramex_tools::interface::cell_state::CellState;
 use tramex_tools::interface::layer::Layers;
 use tramex_tools::interface::parse_config::FileMetadata;
 
@@ -15,6 +16,8 @@ pub struct EventContext<'a> {
     pub layers: &'a Layers,
     /// File metadata (technology, version, etc.)
     pub metadata: &'a FileMetadata,
+    /// Cell / UE configuration (MIB, SIB1, RRC) as of the last processed event
+    pub cell_state: &'a CellState,
 }
 
 /// UI grouping for subscriber panels
