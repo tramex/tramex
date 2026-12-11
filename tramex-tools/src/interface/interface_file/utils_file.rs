@@ -64,11 +64,25 @@ pub fn parse_one_block(lines: &[String], ix: &mut usize) -> Result<Trace, Tramex
     let copy_ix = *ix + start_line;
     *ix += end_line;
 
-    // 3. Parse the first line to determine the layer
+    // 3. Parse the block
+    parse_block(lines_to_parse, copy_ix, false)
+}
+
+/// Parse one block (header line first) into a trace.
+///
+/// `header_idx` is the zero-based line of the header, used in error messages.
+/// With `keep_unknown_layers`, a bracketed layer tag with no parser gives a raw
+/// [`Layer::Other`] row instead of an error (merged logs only).
+///
+/// # Errors
+///
+/// Fails on parsing failure
+pub fn parse_block(lines_to_parse: &[String], header_idx: usize, keep_unknown_layers: bool) -> Result<Trace, TramexError> {
+    let copy_ix = header_idx;
     match lines_to_parse.first() {
         Some(first_line) => {
             let parts: Vec<&str> = first_line.split_whitespace().collect();
-            if parts.is_empty() {
+            if parts.len() < 2 {
                 return Err(tramex_error!(
                     format!("Not enough parts in the line {:?} (line {})", first_line, copy_ix as u64 + 1),
                     ErrorCode::FileParsing
@@ -76,7 +90,8 @@ pub fn parse_one_block(lines: &[String], ix: &mut usize) -> Result<Trace, Tramex
             }
 
             // Determine layer from [LAYER] tag
-            let res_layer = Layer::from_str(parts[1].trim_start_matches('[').trim_end_matches(']'));
+            let tag = parts[1];
+            let res_layer = Layer::from_str(tag.trim_start_matches('[').trim_end_matches(']'));
 
             // 4. Parse the trace
             match res_layer {
@@ -86,7 +101,10 @@ pub fn parse_one_block(lines: &[String], ix: &mut usize) -> Result<Trace, Tramex
                 Ok(Layer::GTPU) => GTPUParser::parse(lines_to_parse),
                 Ok(Layer::PHY) => PHYParser::parse(lines_to_parse),
                 Ok(layer) => BasicParser::parse_with_layer(lines_to_parse, layer),
-                Err(_) => {
+                Err(()) if keep_unknown_layers && tag.len() > 2 && tag.starts_with('[') && tag.ends_with(']') => {
+                    BasicParser::parse_with_layer(lines_to_parse, Layer::Other(tag[1..tag.len() - 1].to_string()))
+                }
+                Err(()) => {
                     return Err(tramex_error!(
                         format!(
                             "Unknown message type {:?} in {:?} (line {})",

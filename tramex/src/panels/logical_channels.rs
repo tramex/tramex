@@ -474,7 +474,9 @@ impl EventSubscriber for LogicalChannels {
 
     fn on_event_added(&mut self, event: &Trace, _index: usize, _context: &EventContext) {
         // Extract RRC info from the event
-        if let AdditionalInfos::RRCInfos(infos) = &event.additional_infos {
+        if event.is_backbone()
+            && let AdditionalInfos::RRCInfos(infos) = &event.additional_infos
+        {
             self.canal = infos.canal.to_owned();
             self.canal_msg = infos.canal_msg.to_owned();
             self.handle_logic();
@@ -484,7 +486,9 @@ impl EventSubscriber for LogicalChannels {
     fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
         // When user navigates, update the displayed channels
         self.current_index = index;
-        if let AdditionalInfos::RRCInfos(infos) = &event.additional_infos {
+        if event.is_backbone()
+            && let AdditionalInfos::RRCInfos(infos) = &event.additional_infos
+        {
             // log::debug!("Logical Channels: RRC message");
             self.canal = infos.canal.to_owned();
             self.canal_msg = infos.canal_msg.to_owned();

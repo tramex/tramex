@@ -191,6 +191,7 @@ impl FileParser for PHYParser {
             text: Some(text),
             binary,
             relation: TraceRelation::default(),
+            merged: None,
         };
         Ok(trace)
     }

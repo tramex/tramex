@@ -64,6 +64,10 @@ pub enum Layer {
 
     /// IP layer
     IP,
+
+    /// Layer tag with no dedicated parser, kept as a raw row (merged logs only)
+    #[serde(skip)]
+    Other(String),
 }
 
 impl FromStr for Layer {
@@ -91,6 +95,15 @@ impl FromStr for Layer {
             "TRX" => Ok(Layer::TRX),
             "IP" => Ok(Layer::IP),
             _ => Err(()),
+        }
+    }
+}
+
+impl Display for Layer {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            Layer::Other(tag) => write!(f, "{tag}"),
+            layer => write!(f, "{layer:?}"),
         }
     }
 }
@@ -255,6 +268,7 @@ impl Layers {
             Layer::COM => matches!(self.com, LayerLogLevel::Debug),
             Layer::TRX => matches!(self.trx, LayerLogLevel::Debug),
             Layer::IP => matches!(self.ip, LayerLogLevel::Debug),
+            Layer::Other(_) => true,
         }
     }
 

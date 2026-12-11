@@ -92,6 +92,7 @@ impl FileParser for RRCParser {
             text: Some(text),
             binary,
             relation: TraceRelation::default(),
+            merged: None,
         };
         Ok(trace)
     }

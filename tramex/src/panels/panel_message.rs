@@ -250,11 +250,20 @@ fn display_log(ui: &mut egui::Ui, curr_trace: &Trace, show_full: &mut bool, _tex
             .inner_margin(egui::Margin::symmetric(8, 2))
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(format!("{:?}", &curr_trace.layer))
+                    egui::RichText::new(curr_trace.layer.to_string())
                         .color(colors.on_accent)
                         .strong(),
                 );
             });
+        // Rows of a merged log: Node that logged it and its line in that Node's Capture
+        if let Some(merged) = &curr_trace.merged {
+            let node = match merged.node {
+                tramex_tools::interface::types::SourceLog::UE => "UE",
+                tramex_tools::interface::types::SourceLog::ENB => "gNB",
+                tramex_tools::interface::types::SourceLog::MME => "MME",
+            };
+            ui.label(egui::RichText::new(format!("{node} · line {}", merged.line)).strong());
+        }
         ui.label(egui::RichText::new(format!("{:?}", &curr_trace.additional_infos)).color(colors.text_weak));
     });
     ui.separator();

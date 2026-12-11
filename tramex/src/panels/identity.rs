@@ -747,7 +747,8 @@ impl EventSubscriber for Identity {
 
     fn on_event_added(&mut self, event: &Trace, _index: usize, _context: &EventContext) {
         // Parse NAS messages for identity information
-        if event.layer == Layer::NAS
+        if event.is_backbone()
+            && event.layer == Layer::NAS
             && let Some(text) = &event.text
         {
             self.parse_nas_identity(text);
@@ -756,6 +757,9 @@ impl EventSubscriber for Identity {
 
     fn on_event_focused(&mut self, event: &Trace, index: usize, _context: &EventContext) {
         self.current_index = index;
+        if !event.is_backbone() {
+            return;
+        }
 
         // Parse the focused NAS message to update state
         // Values are preserved when navigating to other layers (RRC, etc.)

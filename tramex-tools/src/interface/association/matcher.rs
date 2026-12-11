@@ -18,7 +18,9 @@ impl TraceMatcher {
     /// * `source_index` - Index of the source trace in the events vector
     /// * `events` - Reference to all traces
     /// * `rule` - The association rule to use for matching
-    /// * `perspective` - Node that produced the logs (UE/eNB/MME)
+    /// * `perspective` - Node that produced the logs (UE/eNB/MME). A row of a
+    ///   merged log uses its own Node instead, and only rows of that Node are
+    ///   searched: other Nodes' rows are skipped and do not count in the window.
     pub fn find_relative(
         source_index: usize,
         events: &[Trace],
@@ -34,6 +36,7 @@ impl TraceMatcher {
         if !rule.applies_to(source) {
             return AssociationStatus::NotApplicable;
         }
+        let perspective = source.node().unwrap_or(perspective);
 
         let direction = rule.preferred_direction(source, perspective);
         let mut steps = 0;
@@ -90,7 +93,8 @@ impl TraceMatcher {
         }
     }
 
-    /// Search backward (previous traces) for a matching trace
+    /// Search backward (previous traces) for a matching trace among the
+    /// `window_size` previous rows of the source's Node
     fn search_backward(
         index: usize,
         events: &[Trace],
@@ -98,21 +102,12 @@ impl TraceMatcher {
         rule: &dyn AssociationRule,
         steps: &mut usize,
     ) -> Option<usize> {
-        let target_layer = rule.target_layer();
-        let window_size = rule.window_size();
-        let start = index.saturating_sub(window_size);
-        for idx in (start..index).rev() {
-            *steps += 1;
-            let candidate = &events[idx];
-
-            if candidate.layer == target_layer && rule.matches(source, candidate) {
-                return Some(idx);
-            }
-        }
-        None
+        let candidates = (0..index).rev().filter(|idx| events[*idx].node() == source.node());
+        Self::first_match(candidates, events, source, rule, steps)
     }
 
-    /// Search forward (next traces) for a matching trace
+    /// Search forward (next traces) for a matching trace among the
+    /// `window_size` next rows of the source's Node
     fn search_forward(
         index: usize,
         events: &[Trace],
@@ -120,11 +115,22 @@ impl TraceMatcher {
         rule: &dyn AssociationRule,
         steps: &mut usize,
     ) -> Option<usize> {
+        let candidates = (index + 1..events.len()).filter(|idx| events[*idx].node() == source.node());
+        Self::first_match(candidates, events, source, rule, steps)
+    }
+
+    /// First of the `window_size` candidates that matches the rule
+    fn first_match(
+        candidates: impl Iterator<Item = usize>,
+        events: &[Trace],
+        source: &Trace,
+        rule: &dyn AssociationRule,
+        steps: &mut usize,
+    ) -> Option<usize> {
         let target_layer = rule.target_layer();
-        let window_size = rule.window_size();
-        let end = index.saturating_add(window_size).saturating_add(1).min(events.len());
-        for (idx, candidate) in events.iter().enumerate().take(end).skip(index + 1) {
+        for idx in candidates.take(rule.window_size()) {
             *steps += 1;
+            let candidate = &events[idx];
             if candidate.layer == target_layer && rule.matches(source, candidate) {
                 return Some(idx);
             }

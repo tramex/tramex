@@ -19,7 +19,54 @@
 use crate::errors::TramexError;
 use crate::interface::layer::Layer;
 use chrono::NaiveTime;
+use std::ops::Range;
 use std::str::FromStr;
+
+/// Whether a log line starts a new block: anything that is not a comment,
+/// an indented continuation line or an empty line.
+pub fn is_block_header(line: &str) -> bool {
+    !matches!(line.as_bytes().first(), None | Some(b'#') | Some(b' ') | Some(b'\t'))
+}
+
+/// Whether a log line starts with an Amarisoft `HH:MM:SS.mmm ` timestamp.
+/// Stricter than [`is_block_header`]: unindented body lines (such as JSON
+/// bodies of `[PROD]` rows) do not start a block.
+pub fn starts_with_timestamp(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    bytes.len() > 12
+        && bytes[..12].iter().enumerate().all(|(idx, byte)| match idx {
+            2 | 5 => *byte == b':',
+            8 => *byte == b'.',
+            _ => byte.is_ascii_digit(),
+        })
+        && bytes[12] == b' '
+}
+
+/// Split log lines into blocks: each range starts at a header line and ends
+/// before the next header line (or at the end of the lines). Comment lines
+/// before the first header belong to no block.
+pub fn block_ranges<S: AsRef<str>>(lines: &[S]) -> Vec<Range<usize>> {
+    block_ranges_by(lines, is_block_header)
+}
+
+/// [`block_ranges`] with a custom header predicate
+pub fn block_ranges_by<S: AsRef<str>>(lines: &[S], is_header: impl Fn(&str) -> bool) -> Vec<Range<usize>> {
+    let mut ranges = Vec::with_capacity(lines.len() / 10);
+    let mut current_start: Option<usize> = None;
+    for (line_idx, line) in lines.iter().enumerate() {
+        if !is_header(line.as_ref()) {
+            continue;
+        }
+        if let Some(start) = current_start {
+            ranges.push(start..line_idx);
+        }
+        current_start = Some(line_idx);
+    }
+    if let Some(start) = current_start {
+        ranges.push(start..lines.len());
+    }
+    ranges
+}
 
 /// Metadata for a single log entry
 #[derive(Debug, Clone)]
@@ -55,53 +102,34 @@ impl FileIndex {
     ///
     /// Fails on parsing failure
     pub fn build_from_lines(lines: &[String]) -> Result<Self, TramexError> {
-        // Pre-allocate with estimated capacity (assume ~10 lines per log on average)
-        let estimated_logs = lines.len() / 10;
-        let mut log_metadata = Vec::with_capacity(estimated_logs);
-        let mut current_start: Option<usize> = None;
+        Ok(Self::from_ranges(lines, &block_ranges(lines), false))
+    }
 
-        for (line_idx, line) in lines.iter().enumerate() {
-            // Fast path: check first byte for common cases
-            let first_byte = line.as_bytes().first();
-
-            match first_byte {
-                Some(b'#') => continue,                 // Comment
-                Some(b' ') | Some(b'\t') => continue,   // Indented line
-                Some(_) if line.is_empty() => continue, // Empty
-                None => continue,                       // Empty line
-                _ => {}
-            }
-
-            // This is a timestamp line (start of a new log)
-            if let Some(start) = current_start {
-                // Finalize the previous log
-                if let Some(metadata) = Self::extract_metadata_fast(lines, start, line_idx) {
-                    log_metadata.push(metadata);
-                }
-            }
-
-            // Mark this as the start of a new log
-            current_start = Some(line_idx);
-        }
-
-        // Handle the last log
-        if let Some(start) = current_start
-            && let Some(metadata) = Self::extract_metadata_fast(lines, start, lines.len())
-        {
-            log_metadata.push(metadata);
-        }
+    /// Build an index from known block ranges (header line first). With
+    /// `keep_unknown_layers`, a header whose layer tag is unknown is indexed as
+    /// [`Layer::Other`] instead of being skipped (merged logs only).
+    pub fn from_ranges(lines: &[String], ranges: &[Range<usize>], keep_unknown_layers: bool) -> Self {
+        let log_metadata: Vec<LogMetadata> = ranges
+            .iter()
+            .filter_map(|range| Self::extract_metadata_fast(lines, range.start, range.end, keep_unknown_layers))
+            .collect();
 
         let total_count = log_metadata.len();
         log::info!("Index built: {} logs from {} lines", total_count, lines.len());
 
-        Ok(Self {
+        Self {
             log_metadata,
             total_count,
-        })
+        }
     }
 
     /// Fast metadata extraction - optimized for speed
-    fn extract_metadata_fast(lines: &[String], start_line: usize, end_line: usize) -> Option<LogMetadata> {
+    fn extract_metadata_fast(
+        lines: &[String],
+        start_line: usize,
+        end_line: usize,
+        keep_unknown_layers: bool,
+    ) -> Option<LogMetadata> {
         let first_line = lines.get(start_line)?;
 
         // Fast parsing: split only once, avoid allocations
@@ -115,7 +143,13 @@ impl FileIndex {
 
         // Parse layer (strip brackets)
         let layer_clean = layer_str.trim_start_matches('[').trim_end_matches(']');
-        let layer = Layer::from_str(layer_clean).ok()?;
+        let layer = match Layer::from_str(layer_clean) {
+            Ok(layer) => layer,
+            Err(()) if keep_unknown_layers && layer_str.starts_with('[') && layer_str.ends_with(']') => {
+                Layer::Other(layer_clean.to_string())
+            }
+            Err(()) => return None,
+        };
 
         Some(LogMetadata {
             start_line,

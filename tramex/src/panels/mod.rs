@@ -93,6 +93,7 @@ mod tests {
             text: None,
             binary: None,
             relation: TraceRelation::default(),
+            merged: None,
         }
     }
 

@@ -2,12 +2,13 @@
 use crate::asn1_parser::parse_asn1_to_json;
 use crate::interface::association::{AssociationRules, AssociationStatus, TraceMatcher, TraceRelation};
 use crate::interface::{
+    interface_file::merged::MergedContext,
     layer::Layer,
     parse_config::FileMetadata,
     parser::{
         parser_gtpu::GTPUInfos, parser_nas::NASInfos, parser_ngap::NGAPInfos, parser_phy::PHYInfos, parser_rrc::RRCInfos,
     },
-    types::Direction,
+    types::{Direction, SourceLog},
 };
 use core::fmt::Debug;
 
@@ -200,9 +201,22 @@ pub struct Trace {
 
     /// Parent/child relationship with other traces
     pub relation: TraceRelation,
+
+    /// Where the row came from, for rows of a merged log (`None` for ordinary logs)
+    pub merged: Option<Box<MergedContext>>,
 }
 
 impl Trace {
+    /// Node that logged this row, for rows of a merged log
+    pub fn node(&self) -> Option<SourceLog> {
+        self.merged.as_ref().map(|merged| merged.node)
+    }
+
+    /// Whether this row belongs to the gNB Backbone (always true for ordinary logs)
+    pub fn is_backbone(&self) -> bool {
+        self.node().is_none_or(|node| node == SourceLog::ENB)
+    }
+
     /// Parse ASN.1 text from RRC messages and return as JSON
     ///
     /// # Returns
