@@ -71,14 +71,14 @@ fn links_in_merged(data: &Data, node: SourceLog) -> Links {
 #[test]
 fn each_node_keeps_the_associations_of_its_own_capture() {
     // The two fixtures come from different setups (another cell). Their rows
-    // never form Anchors; drop the gNB cell header so the cell check lets them
+    // never form Anchors; drop the UE cell header so the cell check lets them
     // through and only the per-Node association is tested.
-    let gnb: String = fixture("gnb_phy_associations.log")
+    let gnb = fixture("gnb_phy_associations.log");
+    let ue: String = fixture("ue_phy_associations.log")
         .lines()
-        .filter(|line| !line.starts_with("# Cell"))
+        .filter(|line| !line.starts_with("# Metadata:"))
         .map(|line| format!("{line}\n"))
         .collect();
-    let ue = fixture("ue_phy_associations.log");
     let merged = merge(
         CaptureInput {
             name: "ue.log",
@@ -128,6 +128,7 @@ fn each_node_keeps_the_associations_of_its_own_capture() {
 #[test]
 fn a_merged_row_carries_the_rows_of_both_nodes() {
     let gnb = "\
+# Cell 0x01: nr_arfcn=632628 pci=500 mode=TDD rat=nr dl_mu=1 ul_mu=1
 10:34:51.341 [MAC] DL 019f 01 479f  LCID:1 len=30
 10:34:51.342 [PHY] DL 019f 01 479f   208.1 PDSCH: harq=6 prb=0:2 symb=1:13 k1=7 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 retx=0
 ";
@@ -164,7 +165,7 @@ fn a_merged_row_carries_the_rows_of_both_nodes() {
         .collect();
     assert_eq!(
         lines,
-        vec![(Some(SourceLog::ENB), 1), (Some(SourceLog::ENB), 2), (Some(SourceLog::UE), 2)]
+        vec![(Some(SourceLog::ENB), 2), (Some(SourceLog::ENB), 3), (Some(SourceLog::UE), 2)]
     );
     // The gNB sent its MAC row on the PDSCH; the UE received its MAC row from it.
     assert_eq!(data.events[0].relation.get_parent_indices().cloned(), Some(vec![1]));

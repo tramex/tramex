@@ -2,7 +2,8 @@
 //!
 //! The gNB Capture is the Backbone: its Capture order is the order of the
 //! merged log. The UE clock offset is estimated from the PHY rows unless given,
-//! and the UE and gNB Captures must describe the same cell. A PDSCH, PUSCH,
+//! the gNB header must describe its cell, and a UE header that describes one
+//! must describe the same cell. A PDSCH, PUSCH,
 //! PDCCH, PUCCH or PRACH logged by both the UE and the gNB is an Anchor and
 //! becomes one Merged row: the gNB block, with `ue_line=` and the UE header fields
 //! the gNB lacks or reports differently (`ue_<key>=`). Other UE and core rows are
@@ -148,6 +149,11 @@ pub enum MergeError {
         /// One-based line in the Capture
         line: usize,
     },
+    /// The gNB Capture's header does not describe its cell
+    MissingCell {
+        /// The value it lacks
+        missing: &'static str,
+    },
     /// The UE and gNB Captures do not describe the same supported cell
     DifferentCells {
         /// What differs
@@ -170,6 +176,10 @@ impl fmt::Display for MergeError {
             MergeError::UnreadableLine { node, line } => {
                 write!(f, "{node} capture, line {line}: not part of a timestamped log row")
             }
+            MergeError::MissingCell { missing } => write!(
+                f,
+                "gNB capture: its header does not give the cell's {missing} (\"# Cell\" or \"# Metadata:\" line)"
+            ),
             MergeError::DifferentCells { reason } => write!(f, "UE and gNB captures do not match: {reason}"),
             MergeError::NoClockOffset { link, reason, option } => {
                 write!(f, "{link}: no reliable clock offset ({reason}); set it with {option}")
@@ -277,9 +287,10 @@ pub fn merge(
         mme.text.lines().collect(),
     ];
     let [gnb_lines, ue_lines, mme_lines] = &captures;
-    cell::check_same_cell(ue_lines, gnb_lines)?;
     let gnb_rows = read_rows(Node::Gnb, gnb_lines)?;
     let mut ue_rows = read_rows(Node::Ue, ue_lines)?;
+    let mut mme_rows = read_rows(Node::Mme, mme_lines)?;
+    cell::check_same_cell(ue_lines, gnb_lines)?;
     let (ue_offset_ms, ue_offset) = match options.ue_offset_ms {
         Some(offset_ms) => (offset_ms, OffsetProvenance::Manual),
         None if ue_rows.is_empty() => (0, OffsetProvenance::NotNeeded),
@@ -300,7 +311,6 @@ pub fn merge(
         }
     };
     shift(&mut ue_rows, ue_offset_ms);
-    let mut mme_rows = read_rows(Node::Mme, mme_lines)?;
     shift(&mut mme_rows, options.mme_offset_ms);
 
     let (gnb_phy, ue_phy) = place_on_radio_grid((&gnb_rows, gnb_lines), (&ue_rows, ue_lines));

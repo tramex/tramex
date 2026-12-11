@@ -6,7 +6,8 @@ Merge a UE, a gNB and a core Amarisoft capture into one log that Tramex can open
 tramex-merge --ue ue.log --gnb gnb.log --mme mme.log --output merged.log [--ue-offset-ms N] [--mme-offset-ms N]
 ```
 
-The UE and gNB captures must describe the same cell (PCI, ARFCN, numerology 0 or 1).
+The gNB capture's header must describe its cell (PCI, ARFCN, numerology 0 or 1), and the UE
+capture's header, when it describes one, must describe the same cell.
 
 The UE clock offset is estimated from PHY rows both nodes logged. If no estimate can be trusted,
 the merge stops, writes nothing, and asks for `--ue-offset-ms` (milliseconds added to UE
