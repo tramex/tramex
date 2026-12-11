@@ -3,7 +3,10 @@
 //! A merged log starts with [`MARKER`]. Every row header carries a prefix
 //! `NODE key=value … | ` before the original Amarisoft header, where `NODE` is
 //! `UE`, `GNB` or `MME` and `line` (required) is the header's one-based line in
-//! the original Capture. Continuation lines are the original ones, unchanged.
+//! the original Capture. A Merged row also carries its counterpart's line
+//! (`ue_line=` or `mme_line=`) and the counterpart's differing header fields
+//! (`ue_<key>=`); PHY rows carry their SFN epoch (`hfn=`). Continuation lines are
+//! the original ones, unchanged.
 
 use std::ops::Range;
 
@@ -95,7 +98,7 @@ fn parse_prefix(line: &str) -> Result<(MergedContext, &str), String> {
             .split_once('=')
             .filter(|(key, value)| !key.is_empty() && !value.is_empty())
             .ok_or_else(|| format!("malformed field {token:?}"))?;
-        let positive = || {
+        let parse_line_number = || {
             value
                 .parse::<usize>()
                 .ok()
@@ -111,7 +114,7 @@ fn parse_prefix(line: &str) -> Result<(MergedContext, &str), String> {
             if line_no.is_some() {
                 return Err("duplicate field \"line\"".to_string());
             }
-            line_no = Some(positive()?);
+            line_no = Some(parse_line_number()?);
         } else if let Some(other) = counterpart_node {
             if counterpart.is_some() {
                 return Err(format!("more than one counterpart line ({key:?})"));
@@ -119,7 +122,7 @@ fn parse_prefix(line: &str) -> Result<(MergedContext, &str), String> {
             if other == node {
                 return Err(format!("{key:?} on a row of that same Node"));
             }
-            counterpart = Some((other, positive()?));
+            counterpart = Some((other, parse_line_number()?));
         } else if fields.iter().any(|(existing, _)| existing == key) {
             return Err(format!("duplicate field {key:?}"));
         } else {

@@ -134,46 +134,64 @@ pub(crate) struct PhyRow<'a> {
     corrected_ms: i64,
 }
 
-/// The PHY rows of each Capture (`None` for other rows), all counted on the same
-/// SFN epochs: epoch 0 holds the first PHY row of the first Capture that has one.
-pub(crate) fn place_on_radio_grid<'a>(captures: &[(&[Row], &[&'a str])]) -> Vec<Vec<Option<PhyRow<'a>>>> {
-    let headers: Vec<Vec<Option<PhyHeader<'a>>>> = captures
-        .iter()
-        .map(|(rows, lines)| rows.iter().map(|row| PhyHeader::parse(lines[row.lines.start])).collect())
-        .collect();
-    let reference = captures.iter().zip(&headers).find_map(|((rows, _), headers)| {
+/// The PHY rows of the gNB and UE Captures (`None` for other rows), counted on
+/// the same SFN epochs: epoch 0 holds the first PHY row of the gNB, or of the UE
+/// when the gNB has none.
+pub(crate) fn place_on_radio_grid<'a>(
+    gnb: (&[Row], &[&'a str]),
+    ue: (&[Row], &[&'a str]),
+) -> (Vec<Option<PhyRow<'a>>>, Vec<Option<PhyRow<'a>>>) {
+    /// Headers of the PHY rows of one Capture
+    fn headers<'a>((rows, lines): (&[Row], &[&'a str])) -> Vec<Option<PhyHeader<'a>>> {
+        rows.iter().map(|row| PhyHeader::parse(lines[row.lines.start])).collect()
+    }
+    /// The first PHY row of one Capture
+    fn first(rows: &[Row], headers: &[Option<PhyHeader<'_>>]) -> Option<FrameReference> {
         rows.iter().zip(headers).find_map(|(row, header)| {
             header.as_ref().map(|header| FrameReference {
                 corrected_ms: row.corrected_ms,
                 frame: header.frame,
             })
         })
-    });
-    captures
-        .iter()
-        .zip(headers)
-        .map(|((rows, _), headers)| {
-            rows.iter()
-                .zip(headers)
-                .map(|(row, header)| {
-                    let header = header?;
-                    let hfn = reference?.hfn(header.frame, row.corrected_ms);
-                    Some(PhyRow {
-                        header,
-                        hfn,
-                        corrected_ms: row.corrected_ms,
-                    })
+    }
+    /// Resolve the SFN epoch of every PHY row of one Capture
+    fn resolve<'a>(
+        rows: &[Row],
+        headers: Vec<Option<PhyHeader<'a>>>,
+        reference: Option<FrameReference>,
+    ) -> Vec<Option<PhyRow<'a>>> {
+        rows.iter()
+            .zip(headers)
+            .map(|(row, header)| {
+                let header = header?;
+                let hfn = reference?.hfn(header.frame, row.corrected_ms);
+                Some(PhyRow {
+                    header,
+                    hfn,
+                    corrected_ms: row.corrected_ms,
                 })
-                .collect()
-        })
-        .collect()
+            })
+            .collect()
+    }
+    let (gnb_headers, ue_headers) = (headers(gnb), headers(ue));
+    let reference = first(gnb.0, &gnb_headers).or_else(|| first(ue.0, &ue_headers));
+    (resolve(gnb.0, gnb_headers, reference), resolve(ue.0, ue_headers, reference))
+}
+
+/// One Anchor: a gNB row and a UE row that record the same transmission
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Anchor {
+    /// Index of the gNB row
+    pub(crate) gnb: usize,
+    /// Index of the UE row
+    pub(crate) ue: usize,
 }
 
 /// Anchors between the gNB and UE Captures
 #[derive(Debug, Default)]
 pub(crate) struct Anchors {
-    /// (gNB row, UE row) pairs, by gNB row
-    pub(crate) pairs: Vec<(usize, usize)>,
+    /// The Anchors, by gNB row
+    pub(crate) pairs: Vec<Anchor>,
     /// Number of Anchors per channel
     pub(crate) per_channel: Vec<(String, usize)>,
     /// Rows left unmerged because their signature is not unique on one side
@@ -202,17 +220,16 @@ pub(crate) fn find_anchors(gnb: &[Option<PhyRow<'_>>], ue: &[Option<PhyRow<'_>>]
         let Some(ue_rows) = ue_buckets.get(signature) else {
             continue;
         };
-        let [gnb_idx] = gnb_rows[..] else {
-            anchors.ambiguous_rows += gnb_rows.len() + ue_rows.len();
-            continue;
-        };
-        let [ue_idx] = ue_rows[..] else {
+        let (&[gnb_idx], &[ue_idx]) = (&gnb_rows[..], &ue_rows[..]) else {
             anchors.ambiguous_rows += gnb_rows.len() + ue_rows.len();
             continue;
         };
         let corrected_ms = |rows: &[Option<PhyRow<'_>>], idx: usize| rows[idx].as_ref().map_or(0, |phy| phy.corrected_ms);
         if (corrected_ms(gnb, gnb_idx) - corrected_ms(ue, ue_idx)).abs() <= ANCHOR_WINDOW_MS {
-            anchors.pairs.push((gnb_idx, ue_idx));
+            anchors.pairs.push(Anchor {
+                gnb: gnb_idx,
+                ue: ue_idx,
+            });
             *per_channel.entry(signature.channel).or_default() += 1;
         }
     }
@@ -223,6 +240,31 @@ pub(crate) fn find_anchors(gnb: &[Option<PhyRow<'_>>], ue: &[Option<PhyRow<'_>>]
         .collect();
     anchors.per_channel.sort();
     anchors
+}
+
+impl Anchors {
+    /// For each of `gnb_rows` gNB rows, the UE row it is anchored to
+    pub(crate) fn ue_of_gnb(&self, gnb_rows: usize) -> Vec<Option<usize>> {
+        let mut ue_of_gnb = vec![None; gnb_rows];
+        for anchor in &self.pairs {
+            ue_of_gnb[anchor.gnb] = Some(anchor.ue);
+        }
+        ue_of_gnb
+    }
+
+    /// Number of Anchors whose UE row comes before the UE row of an Anchor earlier
+    /// in the Backbone: there the gNB order wins over the UE Capture order
+    pub(crate) fn crossing(&self) -> usize {
+        let mut latest_ue_row = None;
+        self.pairs
+            .iter()
+            .filter(|anchor| {
+                let crosses = latest_ue_row.is_some_and(|latest| anchor.ue < latest);
+                latest_ue_row = latest_ue_row.max(Some(anchor.ue));
+                crosses
+            })
+            .count()
+    }
 }
 
 /// Header fields of the counterpart that the Backbone header lacks or reports

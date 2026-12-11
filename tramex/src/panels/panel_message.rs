@@ -259,11 +259,11 @@ fn display_log(ui: &mut egui::Ui, curr_trace: &Trace, show_full: &mut bool, _tex
         // plus the other Node's line for a Merged row
         if let Some(merged) = &curr_trace.merged {
             use tramex_tools::interface::interface_file::merged::node_label;
-            let mut origin = format!("{} · line {}", node_label(merged.node), merged.line);
+            let mut node_lines = format!("{} · line {}", node_label(merged.node), merged.line);
             if let Some((other, line)) = merged.counterpart {
-                origin.push_str(&format!(" + {} · line {line}", node_label(other)));
+                node_lines.push_str(&format!(" + {} · line {line}", node_label(other)));
             }
-            ui.label(egui::RichText::new(origin).strong());
+            ui.label(egui::RichText::new(node_lines).strong());
         }
         ui.label(egui::RichText::new(format!("{:?}", &curr_trace.additional_infos)).color(colors.text_weak));
     });

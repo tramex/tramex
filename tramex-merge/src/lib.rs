@@ -1,9 +1,13 @@
 //! Merge a UE, a gNB and a core Capture into one Tramex merged log.
 //!
 //! The gNB Capture is the Backbone: its Capture order is the order of the
-//! merged log. UE and core rows are interleaved by corrected timestamp, each
-//! in its own Capture order. Every row header gets a `NODE line=<n> | ` prefix
-//! and the original blocks are otherwise copied unchanged.
+//! merged log. A PDSCH or PUSCH logged by both the UE and the gNB is an Anchor and
+//! becomes one Merged row: the gNB block, with `ue_line=` and the UE header fields
+//! the gNB lacks or reports differently (`ue_<key>=`). Other UE and core rows are
+//! placed between gNB rows by corrected timestamp, each in its own Capture order,
+//! and UE rows never move past the next Anchor. Every row header gets a
+//! `NODE line=<n> … | ` prefix (`hfn=` on PHY rows: the SFN epoch); the original
+//! blocks are otherwise copied unchanged.
 #![deny(
     missing_docs,
     clippy::all,
@@ -23,7 +27,7 @@ use std::path::Path;
 use tramex_tools::interface::interface_file::merged::MARKER;
 
 use capture::{Node, Row, read_rows};
-use phy::{PhyRow, extra_fields, find_anchors, place_on_radio_grid};
+use phy::{Anchor, PhyRow, extra_fields, find_anchors, place_on_radio_grid};
 
 /// One input Capture: its file name (basename only is written) and its text.
 #[derive(Debug, Clone, Copy)]
@@ -137,17 +141,17 @@ fn is_radio_comment(line: &str) -> bool {
 
 /// Where each row of a Capture goes in the Backbone: `Some(j)` inserts it just
 /// before Backbone row `j` (or at the end when `j` is the Backbone length), `None`
-/// means the row is one side of an Anchor and is written as a Merged row.
+/// means the row is the UE side of an Anchor and is written in its Merged row.
 ///
 /// Rows between two Anchors keep their Capture order and stay after the Anchor
 /// they follow in that order; within those limits they go by corrected time, never
-/// past the next Anchor of the Backbone. `anchors` are (Backbone row, row) pairs.
-fn insertion_points(backbone: &[Row], rows: &[Row], anchors: &[(usize, usize)]) -> Vec<Option<usize>> {
+/// past the next Anchor of the Backbone. Without Anchors, rows go by time only.
+fn insertion_points(backbone: &[Row], rows: &[Row], anchors: &[Anchor]) -> Vec<Option<usize>> {
     let mut anchor_of_row = vec![None; rows.len()];
-    for (backbone_idx, row_idx) in anchors {
-        anchor_of_row[*row_idx] = Some(*backbone_idx);
+    for anchor in anchors {
+        anchor_of_row[anchor.ue] = Some(anchor.gnb);
     }
-    let mut anchored: Vec<usize> = anchors.iter().map(|(backbone_idx, _)| *backbone_idx).collect();
+    let mut anchored: Vec<usize> = anchors.iter().map(|anchor| anchor.gnb).collect();
     anchored.sort_unstable();
     let next_anchor_after = |idx: Option<usize>| -> usize {
         let from = idx.map_or(0, |idx| idx + 1);
@@ -171,20 +175,6 @@ fn insertion_points(backbone: &[Row], rows: &[Row], anchors: &[(usize, usize)]) 
         .collect()
 }
 
-/// Number of Anchors whose UE row comes before the UE row of an Anchor earlier in
-/// the Backbone: there the gNB order wins over the UE Capture order
-fn crossing_anchors(anchors: &[(usize, usize)]) -> usize {
-    let mut latest_ue_row = None;
-    anchors
-        .iter()
-        .filter(|(_, ue_row)| {
-            let crosses = latest_ue_row.is_some_and(|latest| *ue_row < latest);
-            latest_ue_row = latest_ue_row.max(Some(*ue_row));
-            crosses
-        })
-        .count()
-}
-
 /// Append one block, with its header prefixed by `prefix`
 fn write_block(text: &mut String, prefix: &str, lines: &[&str], row: &Row) {
     text.push_str(prefix);
@@ -197,9 +187,13 @@ fn write_block(text: &mut String, prefix: &str, lines: &[&str], row: &Row) {
     }
 }
 
-/// Prefix of a row: its Node, its line and, for PHY rows, its SFN epoch
-fn prefix(row: &Row, phy: Option<&PhyRow<'_>>) -> String {
+/// Prefix of a row: its Node, its line, the line of its UE counterpart for a
+/// Merged row and, for PHY rows, its SFN epoch
+fn prefix(row: &Row, ue_counterpart: Option<&Row>, phy: Option<&PhyRow<'_>>) -> String {
     let mut prefix = format!("{} line={}", row.node.label(), row.line());
+    if let Some(ue_row) = ue_counterpart {
+        prefix.push_str(&format!(" ue_line={}", ue_row.line()));
+    }
     if let Some(phy) = phy {
         prefix.push_str(&format!(" hfn={}", phy.hfn));
     }
@@ -227,26 +221,24 @@ pub fn merge(
     let ue_rows = read_rows(Node::Ue, ue_lines, options.ue_offset_ms)?;
     let mme_rows = read_rows(Node::Mme, mme_lines, options.mme_offset_ms)?;
 
-    let [gnb_phy, ue_phy] = <[_; 2]>::try_from(place_on_radio_grid(&[(&gnb_rows, gnb_lines), (&ue_rows, ue_lines)]))
-        .unwrap_or_else(|_| unreachable!("one result per Capture"));
+    let (gnb_phy, ue_phy) = place_on_radio_grid((&gnb_rows, gnb_lines), (&ue_rows, ue_lines));
     let anchors = find_anchors(&gnb_phy, &ue_phy);
-    let mut ue_of_gnb = vec![None; gnb_rows.len()];
-    for (gnb_idx, ue_idx) in &anchors.pairs {
-        ue_of_gnb[*gnb_idx] = Some(*ue_idx);
-    }
+    let ue_of_gnb = anchors.ue_of_gnb(gnb_rows.len());
 
-    // Rows of the other Captures, grouped by the Backbone row they go before
-    let mut inserted: Vec<Vec<(&Row, Option<&PhyRow<'_>>)>> = vec![Vec::new(); gnb_rows.len() + 1];
-    let ue_points = insertion_points(&gnb_rows, &ue_rows, &anchors.pairs);
-    let mme_points = insertion_points(&gnb_rows, &mme_rows, &[]);
-    for (idx, point) in ue_points.into_iter().enumerate() {
+    // UE and core rows, grouped by the Backbone row they go before
+    let mut before_backbone_row: Vec<Vec<(&Row, Option<&PhyRow<'_>>)>> = vec![Vec::new(); gnb_rows.len() + 1];
+    let ue_rows_placed =
+        ue_rows
+            .iter()
+            .zip(ue_phy.iter().map(Option::as_ref))
+            .zip(insertion_points(&gnb_rows, &ue_rows, &anchors.pairs));
+    let mme_rows_placed = mme_rows
+        .iter()
+        .zip(std::iter::repeat(None))
+        .zip(insertion_points(&gnb_rows, &mme_rows, &[]));
+    for ((row, phy), point) in ue_rows_placed.chain(mme_rows_placed) {
         if let Some(point) = point {
-            inserted[point].push((&ue_rows[idx], ue_phy[idx].as_ref()));
-        }
-    }
-    for (row, point) in mme_rows.iter().zip(mme_points) {
-        if let Some(point) = point {
-            inserted[point].push((row, None));
+            before_backbone_row[point].push((row, phy));
         }
     }
 
@@ -264,26 +256,21 @@ pub fn merge(
             text.push('\n');
         }
     }
-    for (gnb_idx, group) in inserted.iter_mut().enumerate() {
+    for (gnb_idx, group) in before_backbone_row.iter_mut().enumerate() {
         group.sort_by_key(|(row, _)| (row.corrected_ms, row.node, row.lines.start));
         for (row, phy) in group.iter() {
-            write_block(&mut text, &prefix(row, *phy), &captures[row.node as usize], row);
+            write_block(&mut text, &prefix(row, None, *phy), &captures[row.node as usize], row);
         }
         let Some(gnb_row) = gnb_rows.get(gnb_idx) else {
             break;
         };
         let gnb_phy_row = gnb_phy[gnb_idx].as_ref();
-        let mut gnb_prefix = format!("{} line={}", gnb_row.node.label(), gnb_row.line());
-        match (ue_of_gnb[gnb_idx], gnb_phy_row) {
-            (Some(ue_idx), Some(gnb_phy_row)) => {
-                gnb_prefix.push_str(&format!(" ue_line={} hfn={}", ue_rows[ue_idx].line(), gnb_phy_row.hfn));
-                if let Some(ue_phy_row) = &ue_phy[ue_idx] {
-                    for (key, value) in extra_fields(&gnb_phy_row.header, &ue_phy_row.header) {
-                        gnb_prefix.push_str(&format!(" ue_{key}={value}"));
-                    }
-                }
+        let ue_phy_row = ue_of_gnb[gnb_idx].and_then(|ue_idx| ue_phy[ue_idx].as_ref());
+        let mut gnb_prefix = prefix(gnb_row, ue_of_gnb[gnb_idx].map(|ue_idx| &ue_rows[ue_idx]), gnb_phy_row);
+        if let (Some(gnb_phy_row), Some(ue_phy_row)) = (gnb_phy_row, ue_phy_row) {
+            for (key, value) in extra_fields(&gnb_phy_row.header, &ue_phy_row.header) {
+                gnb_prefix.push_str(&format!(" ue_{key}={value}"));
             }
-            _ => gnb_prefix = prefix(gnb_row, gnb_phy_row),
         }
         write_block(&mut text, &gnb_prefix, gnb_lines, gnb_row);
     }
@@ -294,8 +281,8 @@ pub fn merge(
         mme_rows: mme_rows.len(),
         ue_offset_ms: options.ue_offset_ms,
         mme_offset_ms: options.mme_offset_ms,
+        crossing_anchors: anchors.crossing(),
         anchors_per_channel: anchors.per_channel,
-        crossing_anchors: crossing_anchors(&anchors.pairs),
         ambiguous_rows: anchors.ambiguous_rows,
     };
     Ok(MergeOutput { text, report })
