@@ -1,4 +1,5 @@
-//! `tramex-merge` command line: read three Captures, write one merged log.
+//! `tramex-merge` command line: read a gNB Capture and, optionally, UE and core
+//! Captures; write one merged log.
 #![deny(
     missing_docs,
     clippy::all,
@@ -14,17 +15,20 @@ use std::process::ExitCode;
 use tramex_merge::{CaptureInput, MergeOptions, merge};
 
 /// Usage line printed on argument errors
-const USAGE: &str = "usage: tramex-merge --ue <log> --gnb <log> --mme <log> --output <log> \
+const USAGE: &str = "usage: tramex-merge --gnb <log> [--ue <log>] [--mme <log>] [--output <log>] \
 [--ue-offset-ms <n>] [--mme-offset-ms <n>]";
+
+/// Merged log written when `--output` is not given
+const DEFAULT_OUTPUT: &str = "merged.log";
 
 /// Command-line arguments
 struct Args {
-    /// UE Capture
-    ue: PathBuf,
+    /// UE Capture, if any
+    ue: Option<PathBuf>,
     /// gNB Capture
     gnb: PathBuf,
-    /// Core Capture
-    mme: PathBuf,
+    /// Core Capture, if any
+    mme: Option<PathBuf>,
     /// Merged log to create
     output: PathBuf,
     /// Offsets
@@ -35,15 +39,16 @@ struct Args {
 ///
 /// # Errors
 ///
-/// Fails on an unknown, missing or invalid argument
+/// Fails on an unknown, missing or invalid argument, or on an offset for a
+/// Capture that was not given
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut ue, mut gnb, mut mme, mut output) = (None, None, None, None);
     let mut options = MergeOptions::default();
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("missing value for {flag}"));
         match flag.as_str() {
-            "--ue" => ue = Some(PathBuf::from(value()?)),
             "--gnb" => gnb = Some(PathBuf::from(value()?)),
+            "--ue" => ue = Some(PathBuf::from(value()?)),
             "--mme" => mme = Some(PathBuf::from(value()?)),
             "--output" => output = Some(PathBuf::from(value()?)),
             "--ue-offset-ms" => {
@@ -55,12 +60,17 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             other => return Err(format!("unknown argument {other}")),
         }
     }
-    let missing = |name: &str| format!("missing {name}");
+    if options.ue_offset_ms.is_some() && ue.is_none() {
+        return Err("--ue-offset-ms needs --ue".to_string());
+    }
+    if options.mme_offset_ms.is_some() && mme.is_none() {
+        return Err("--mme-offset-ms needs --mme".to_string());
+    }
     Ok(Args {
-        ue: ue.ok_or_else(|| missing("--ue"))?,
-        gnb: gnb.ok_or_else(|| missing("--gnb"))?,
-        mme: mme.ok_or_else(|| missing("--mme"))?,
-        output: output.ok_or_else(|| missing("--output"))?,
+        ue,
+        gnb: gnb.ok_or("missing --gnb")?,
+        mme,
+        output: output.unwrap_or_else(|| PathBuf::from(DEFAULT_OUTPUT)),
         options,
     })
 }
@@ -96,6 +106,11 @@ fn write_new_file(output: &Path, text: &str) -> Result<(), String> {
     result.map_err(|err| format!("cannot write {}: {err}", output.display()))
 }
 
+/// A Capture read from disk, as the merger takes it
+fn input((name, text): &(String, String)) -> CaptureInput<'_> {
+    CaptureInput { name, text }
+}
+
 /// Merge the Captures named on the command line
 ///
 /// # Errors
@@ -103,25 +118,14 @@ fn write_new_file(output: &Path, text: &str) -> Result<(), String> {
 /// Fails on bad arguments, unreadable Captures or an unwritable output
 fn run() -> Result<(), String> {
     let args = parse_args(std::env::args().skip(1)).map_err(|err| format!("{err}\n{USAGE}"))?;
-    let (ue, gnb, mme) = (read(&args.ue)?, read(&args.gnb)?, read(&args.mme)?);
-    let name = |path: &Path| path.to_string_lossy().into_owned();
-    let (ue_name, gnb_name, mme_name) = (name(&args.ue), name(&args.gnb), name(&args.mme));
-    let merged = merge(
-        CaptureInput {
-            name: &ue_name,
-            text: &ue,
-        },
-        CaptureInput {
-            name: &gnb_name,
-            text: &gnb,
-        },
-        CaptureInput {
-            name: &mme_name,
-            text: &mme,
-        },
-        &args.options,
-    )
-    .map_err(|err| err.to_string())?;
+    // Each given Capture: its name and its text
+    let read_named =
+        |path: &Path| -> Result<(String, String), String> { Ok((path.to_string_lossy().into_owned(), read(path)?)) };
+    let ue = args.ue.as_deref().map(read_named).transpose()?;
+    let gnb = read_named(&args.gnb)?;
+    let mme = args.mme.as_deref().map(read_named).transpose()?;
+    let merged =
+        merge(ue.as_ref().map(input), input(&gnb), mme.as_ref().map(input), &args.options).map_err(|err| err.to_string())?;
     write_new_file(&args.output, &merged.text)?;
     eprintln!("{}", merged.report);
     eprintln!("wrote {}", args.output.display());

@@ -315,7 +315,7 @@ Log message.
 ```
 
 - The first line, the **marker**, is exactly `# TRAMEX-MERGED 1`. Tramex reads a file as a merged log only when it starts with it.
-- `# Tramex-Inputs:` gives the file names of the captures and the clock offsets, in milliseconds, added to the UE and core timestamps.
+- `# Tramex-Inputs:` gives the file names of the captures and the clock offsets, in milliseconds, added to the UE and core timestamps. A UE or core capture that was not given has `null` for its name and offset.
 - Then come the gNB capture's radio comments (version, `# Cell`, `# SSB:`), which give the cell to the radio panels.
 
 ### Rows

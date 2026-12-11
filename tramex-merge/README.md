@@ -1,10 +1,14 @@
 # tramex-merge
 
-Merge a UE, a gNB and a core Amarisoft capture into one log that Tramex can open.
+Merge a gNB Amarisoft capture with a UE capture, a core capture or both into one log that Tramex can open.
 
 ```sh
-tramex-merge --ue ue.log --gnb gnb.log --mme mme.log --output merged.log [--ue-offset-ms N] [--mme-offset-ms N]
+tramex-merge --gnb gnb.log [--ue ue.log] [--mme mme.log] [--output merged.log] [--ue-offset-ms N] [--mme-offset-ms N]
 ```
+
+`--gnb` is required; `--ue` and `--mme` are optional, and without them the merged log has no rows of
+that node. The output defaults to `merged.log` in the current directory and must not exist yet. An
+offset flag needs its capture (`--ue-offset-ms` needs `--ue`).
 
 The gNB capture's header must describe its cell (PCI, ARFCN, numerology 0 or 1), and the UE
 capture's header, when it describes one, must describe the same cell.

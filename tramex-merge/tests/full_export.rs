@@ -66,18 +66,18 @@ fn rows(text: &str) -> Vec<Row<'_>> {
 fn the_full_captures_merge_into_the_known_log() {
     let (ue, gnb, mme) = (fixture("ue-export.log"), fixture("enb-export.log"), fixture("mme-export.log"));
     let output = merge(
-        CaptureInput {
+        Some(CaptureInput {
             name: "ue-export.log",
             text: &ue,
-        },
+        }),
         CaptureInput {
             name: "enb-export.log",
             text: &gnb,
         },
-        CaptureInput {
+        Some(CaptureInput {
             name: "mme-export.log",
             text: &mme,
-        },
+        }),
         &MergeOptions::default(),
     )
     .expect("both clock offsets are estimated");

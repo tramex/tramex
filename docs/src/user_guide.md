@@ -490,18 +490,23 @@ The Power panel displays three point graphs sharing a common SFN (System Frame N
 
 ## Merging UE, gNB and core captures
 
-The `tramex-merge` command line merges the captures of one session, logged by a UE, a gNB and a core (MME/AMF), into one log that Tramex opens like any other:
+The `tramex-merge` command line merges the captures of one session, logged by a gNB and by a UE, a core (MME/AMF) or both, into one log that Tramex opens like any other:
 
 ```sh
-tramex-merge --ue ue.log --gnb gnb.log --mme mme.log --output merged.log
+tramex-merge --gnb gnb.log --ue ue.log --mme mme.log
 ```
+
+- `--gnb` is required. `--ue` and `--mme` are optional: leave one out to merge the gNB capture with the other only.
+- The merged log is written to `merged.log` in the current directory unless `--output` names another file.
 
 - The merged log follows the gNB capture's order. A PDSCH, PUSCH, PDCCH, PUCCH or PRACH that both the UE and the gNB logged becomes one **Merged row**, and so does an NGAP PDU that both the gNB and the core logged. Every other UE and core row stays after the merged row it follows in its own capture (PHY anchors for the UE, NGAP anchors for the core) and before the next one; between them it is placed by time.
 - The UE and core clocks are put on the gNB's clock. Each offset is estimated, from shared PHY rows (UE) and shared NGAP PDUs (core), unless it is given:
   - `--ue-offset-ms N`: milliseconds to add to the UE capture's timestamps
   - `--mme-offset-ms N`: milliseconds to add to the core capture's timestamps
+
+  Each flag needs its capture (`--ue-offset-ms` without `--ue` is refused).
 - What the merge did (rows per node, both offsets and where they came from, anchors per channel, rows left unmerged) is printed on stderr.
-- `--output` must name a file that does not exist yet.
+- The output file must not exist yet: the merge never overwrites a file.
 
 The merge stops and writes nothing when:
 - the gNB capture's header does not give its cell (PCI, ARFCN and numerology, from a `# Cell` or `# Metadata:` line);

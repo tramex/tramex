@@ -80,18 +80,18 @@ fn each_node_keeps_the_associations_of_its_own_capture() {
         .map(|line| format!("{line}\n"))
         .collect();
     let merged = merge(
-        CaptureInput {
+        Some(CaptureInput {
             name: "ue.log",
             text: &ue,
-        },
+        }),
         CaptureInput {
             name: "gnb.log",
             text: &gnb,
         },
-        CaptureInput {
+        Some(CaptureInput {
             name: "mme.log",
             text: "",
-        },
+        }),
         // The two fixtures were recorded at different times: overlap them.
         &MergeOptions {
             ue_offset_ms: Some(9_954_551),
@@ -137,18 +137,18 @@ fn a_merged_row_carries_the_rows_of_both_nodes() {
 10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30
 ";
     let merged = merge(
-        CaptureInput {
+        Some(CaptureInput {
             name: "ue.log",
             text: ue,
-        },
+        }),
         CaptureInput {
             name: "gnb.log",
             text: gnb,
         },
-        CaptureInput {
+        Some(CaptureInput {
             name: "mme.log",
             text: "",
-        },
+        }),
         &MergeOptions {
             ue_offset_ms: Some(0),
             mme_offset_ms: Some(0),

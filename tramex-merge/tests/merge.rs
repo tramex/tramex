@@ -41,7 +41,13 @@ fn rows_are_prefixed_and_interleaved_around_the_gnb_order() {
 10:00:00.000 [NAS] FROM 1a  Registration request
 ";
 
-    let out = merge(capture("ue.log", ue), gnb_capture(gnb), capture("mme.log", mme), &ALIGNED).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", ue)),
+        gnb_capture(gnb),
+        Some(capture("mme.log", mme)),
+        &ALIGNED,
+    )
+    .expect("merge succeeds");
 
     assert_eq!(out.text.lines().next(), Some("# TRAMEX-MERGED 1"));
     assert_eq!(
@@ -59,7 +65,13 @@ fn rows_are_prefixed_and_interleaved_around_the_gnb_order() {
 }
 
 fn merge_texts(ue: &str, gnb: &str, mme: &str, options: MergeOptions) -> Vec<String> {
-    let out = merge(capture("ue.log", ue), gnb_capture(gnb), capture("mme.log", mme), &options).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", ue)),
+        gnb_capture(gnb),
+        Some(capture("mme.log", mme)),
+        &options,
+    )
+    .expect("merge succeeds");
     body(&out.text).into_iter().map(str::to_string).collect()
 }
 
@@ -169,9 +181,9 @@ fn header_keeps_input_names_offsets_and_gnb_radio_comments_only() {
 10:00:00.010 [MAC] DL 0001 01 019f  g
 ";
     let out = merge(
-        capture("C:/captures/ue-export.log", ""),
+        Some(capture("C:/captures/ue-export.log", "")),
         capture("/home/me/enb-export.log", gnb),
-        capture("mme-export.log", ""),
+        Some(capture("mme-export.log", "")),
         &MergeOptions {
             ue_offset_ms: Some(-1),
             mme_offset_ms: Some(0),
@@ -195,9 +207,9 @@ fn header_keeps_input_names_offsets_and_gnb_radio_comments_only() {
 fn lines_outside_a_timestamped_row_are_rejected() {
     let fail = |gnb: &str| {
         merge(
-            capture("ue.log", ""),
+            Some(capture("ue.log", "")),
             capture("gnb.log", gnb),
-            capture("mme.log", ""),
+            Some(capture("mme.log", "")),
             &ALIGNED,
         )
         .expect_err("merge fails")
@@ -281,7 +293,13 @@ fn a_signature_seen_twice_on_one_side_is_left_unmerged() {
     let gnb = format!("{}\n", pdsch("10:00:00.000", "019f 01", "479f", "100.1", "0:2"));
     let twice = pdsch("10:00:00.002", "0001 00", "479f", "100.1", "0:2");
     let ue = format!("{twice}\n{twice}\n");
-    let out = merge(capture("ue.log", &ue), gnb_capture(&gnb), capture("mme.log", ""), &ALIGNED).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", &ue)),
+        gnb_capture(&gnb),
+        Some(capture("mme.log", "")),
+        &ALIGNED,
+    )
+    .expect("merge succeeds");
     assert!(body(&out.text).iter().all(|row| !row.contains("ue_line=")));
     assert_eq!(body(&out.text).len(), 3);
     assert_eq!(out.report.ambiguous_rows, 3);
@@ -326,7 +344,13 @@ fn when_anchors_cross_the_gnb_order_wins_and_ue_runs_follow_their_anchor() {
         pdsch("10:00:00.002", "0001 00", "479f", "100.1", "0:2"),
         pdsch("10:00:00.004", "0001 00", "479f", "100.2", "0:2")
     );
-    let out = merge(capture("ue.log", &ue), gnb_capture(&gnb), capture("mme.log", ""), &ALIGNED).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", &ue)),
+        gnb_capture(&gnb),
+        Some(capture("mme.log", "")),
+        &ALIGNED,
+    )
+    .expect("merge succeeds");
     let prefixes: Vec<&str> = body(&out.text)
         .iter()
         .map(|row| row.split(" | ").next().unwrap_or_default())
@@ -384,7 +408,13 @@ fn pdcch_pucch_and_prach_seen_by_both_nodes_become_merged_rows() {
 10:34:51.303 [PHY] DL 0001 00 479f   204.5 PDCCH: ss_id=2 cce_index=14 al=2 dci=0_1 k2=4
 10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=10
 ";
-    let out = merge(capture("ue.log", ue), gnb_capture(gnb), capture("mme.log", ""), &ALIGNED).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", ue)),
+        gnb_capture(gnb),
+        Some(capture("mme.log", "")),
+        &ALIGNED,
+    )
+    .expect("merge succeeds");
     let prefixes: Vec<&str> = body(&out.text)
         .iter()
         .map(|row| row.split(" | ").next().unwrap_or_default())
@@ -427,7 +457,13 @@ fn repeated_pucch_and_pdcch_signatures_are_left_unmerged() {
 10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=3 prb=104 symb=0:14 ack=111
 10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=3 prb=104 symb=0:14 ack=111
 ";
-    let out = merge(capture("ue.log", ue), gnb_capture(&gnb), capture("mme.log", ""), &ALIGNED).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", ue)),
+        gnb_capture(&gnb),
+        Some(capture("mme.log", "")),
+        &ALIGNED,
+    )
+    .expect("merge succeeds");
     assert!(body(&out.text).iter().all(|row| !row.contains("ue_line=")));
     assert_eq!(out.report.ambiguous_rows, 6);
 }
@@ -480,7 +516,13 @@ fn skewed_captures(skew_ms: i64, frames: &[u16]) -> (String, String) {
 fn the_ue_clock_offset_is_estimated_from_unique_phy_rows() {
     let (gnb, ue) = skewed_captures(9_954_551, &[100, 101, 102, 103]);
     let options = MergeOptions::default();
-    let out = merge(capture("ue.log", &ue), gnb_capture(&gnb), capture("mme.log", ""), &options).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", &ue)),
+        gnb_capture(&gnb),
+        Some(capture("mme.log", "")),
+        &options,
+    )
+    .expect("merge succeeds");
     assert_eq!(out.report.ue_offset_ms, 9_954_551);
     assert_eq!(out.report.ue_offset, OffsetProvenance::Estimated { supporting_rows: 4 });
     assert!(
@@ -497,7 +539,13 @@ fn a_manual_offset_replaces_the_estimate() {
         ue_offset_ms: Some(9_954_555),
         mme_offset_ms: Some(0),
     };
-    let out = merge(capture("ue.log", &ue), gnb_capture(&gnb), capture("mme.log", ""), &options).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", &ue)),
+        gnb_capture(&gnb),
+        Some(capture("mme.log", "")),
+        &options,
+    )
+    .expect("merge succeeds");
     assert_eq!(out.report.ue_offset_ms, 9_954_555);
     assert_eq!(out.report.ue_offset, OffsetProvenance::Manual);
 }
@@ -507,9 +555,9 @@ fn without_an_estimate_or_a_manual_offset_the_merge_stops() {
     // Two distinct slots are not enough to trust an offset.
     let (gnb, ue) = skewed_captures(9_954_551, &[100, 101]);
     let err = merge(
-        capture("ue.log", &ue),
+        Some(capture("ue.log", &ue)),
         gnb_capture(&gnb),
-        capture("mme.log", ""),
+        Some(capture("mme.log", "")),
         &MergeOptions::default(),
     )
     .expect_err("no reliable offset");
@@ -522,9 +570,9 @@ fn without_an_estimate_or_a_manual_offset_the_merge_stops() {
 fn an_empty_ue_capture_needs_no_offset() {
     let (gnb, _) = skewed_captures(0, &[100]);
     let out = merge(
-        capture("ue.log", ""),
+        Some(capture("ue.log", "")),
         gnb_capture(&gnb),
-        capture("mme.log", ""),
+        Some(capture("mme.log", "")),
         &MergeOptions::default(),
     )
     .expect("merge succeeds");
@@ -550,9 +598,9 @@ fn merge_cells(ue_header: &str, gnb_header: &str) -> Result<(), MergeError> {
     let gnb = format!("{gnb_header}10:00:00.000 [MAC] DL 019f 01 479f  g\n");
     let ue = format!("{ue_header}10:00:00.001 [MAC] DL 0001 00 479f  u\n");
     merge(
-        capture("ue.log", &ue),
+        Some(capture("ue.log", &ue)),
         capture("gnb.log", &gnb),
-        capture("mme.log", ""),
+        Some(capture("mme.log", "")),
         &ALIGNED,
     )
     .map(|_| ())
@@ -652,7 +700,12 @@ fn uplink_nas(gnb_time: &str, core_time: &str, nas: &str) -> (String, String) {
 fn merge_ngap(pairs: &[(String, String)], options: &MergeOptions) -> Result<tramex_merge::MergeOutput, MergeError> {
     let gnb: String = pairs.iter().map(|(gnb, _)| gnb.as_str()).collect();
     let core: String = pairs.iter().map(|(_, core)| core.as_str()).collect();
-    merge(capture("ue.log", ""), gnb_capture(&gnb), capture("mme.log", &core), options)
+    merge(
+        Some(capture("ue.log", "")),
+        gnb_capture(&gnb),
+        Some(capture("mme.log", &core)),
+        options,
+    )
 }
 
 /// Prefix of each row of a merged log
@@ -739,9 +792,9 @@ fn core_only_rows_are_kept_and_placed_between_ngap_anchors() {
         pairs[0].1, pairs[1].1, pairs[2].1
     );
     let out = merge(
-        capture("ue.log", ""),
+        Some(capture("ue.log", "")),
         gnb_capture(&gnb),
-        capture("mme.log", &core),
+        Some(capture("mme.log", &core)),
         &MergeOptions::default(),
     )
     .expect("merge succeeds");
@@ -799,7 +852,13 @@ fn repeated_ngap_names_close_in_time_pair_by_payload() {
     let gnb: String = pairs.iter().map(|(gnb, _)| gnb.as_str()).collect();
     // The core logged the first two the other way round.
     let core = format!("{}{}{}", pairs[1].1, pairs[0].1, pairs[2].1);
-    let out = merge(capture("ue.log", ""), gnb_capture(&gnb), capture("mme.log", &core), &ALIGNED).expect("merge succeeds");
+    let out = merge(
+        Some(capture("ue.log", "")),
+        gnb_capture(&gnb),
+        Some(capture("mme.log", &core)),
+        &ALIGNED,
+    )
+    .expect("merge succeeds");
     assert_eq!(
         row_prefixes(&out.text),
         vec!["GNB line=2 mme_line=6", "GNB line=8 mme_line=1", "GNB line=14 mme_line=11"]
@@ -821,4 +880,41 @@ fn equal_wire_bytes_pair_whatever_the_decoded_text() {
         "{:?}",
         row_prefixes(&out.text)
     );
+}
+
+#[test]
+fn a_gnb_capture_alone_is_a_merged_log_of_its_rows() {
+    let gnb = gnb_capture("10:00:00.000 [RRC] UL 0001 01 DCCH-NR: UL information transfer\n");
+    let out = merge(None, gnb, None, &MergeOptions::default()).expect("merge succeeds");
+    assert_eq!(row_prefixes(&out.text), vec!["GNB line=2"]);
+    assert!(
+        out.text
+            .contains(r#"# Tramex-Inputs: {"gnb":"gnb.log","mme":null,"mme_offset_ms":null,"ue":null,"ue_offset_ms":null}"#),
+        "{}",
+        out.text
+    );
+    assert_eq!(out.report.ue_offset, OffsetProvenance::NoCapture);
+    assert_eq!(out.report.mme_offset, OffsetProvenance::NoCapture);
+    assert!(
+        out.report
+            .to_string()
+            .contains("offsets: ue=- (no capture), mme=- (no capture)"),
+        "{}",
+        out.report
+    );
+}
+
+#[test]
+fn without_a_core_capture_the_ue_rows_still_merge() {
+    let pairs = three_uplinks();
+    let gnb: String = pairs.iter().map(|(gnb, _)| gnb.as_str()).collect();
+    let ue = "10:00:00.050 [NAS] UL 0001 5GMM: Registration request\n";
+    let out = merge(Some(capture("ue.log", ue)), gnb_capture(&gnb), None, &ALIGNED).expect("merge succeeds");
+    assert_eq!(out.report.mme_offset, OffsetProvenance::NoCapture);
+    assert!(
+        row_prefixes(&out.text).contains(&"UE line=1"),
+        "{:?}",
+        row_prefixes(&out.text)
+    );
+    assert!(!out.text.contains("mme_line="));
 }

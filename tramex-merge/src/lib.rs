@@ -1,4 +1,5 @@
-//! Merge a UE, a gNB and a core Capture into one Tramex merged log.
+//! Merge a gNB Capture with a UE Capture, a core Capture or both into one
+//! Tramex merged log.
 //!
 //! The gNB Capture is the Backbone: its Capture order is the order of the
 //! merged log. The gNB header must describe its cell, and a UE header that
@@ -151,6 +152,8 @@ pub enum OffsetProvenance {
     /// The Capture has no rows: there is nothing to align
     #[default]
     NotNeeded,
+    /// No Capture of that Node was given
+    NoCapture,
     /// Given by the user
     Manual,
     /// Worked out from rows both Nodes logged
@@ -164,6 +167,7 @@ impl fmt::Display for OffsetProvenance {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             OffsetProvenance::NotNeeded => write!(f, "no rows"),
+            OffsetProvenance::NoCapture => write!(f, "no capture"),
             OffsetProvenance::Manual => write!(f, "manual"),
             OffsetProvenance::Estimated { supporting_rows } => write!(f, "estimated from {supporting_rows} rows"),
         }
@@ -202,10 +206,15 @@ pub struct MergeReport {
 impl fmt::Display for MergeReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "rows: gnb={} ue={} mme={}", self.gnb_rows, self.ue_rows, self.mme_rows)?;
+        let offset = |offset_ms: i64, provenance: &OffsetProvenance| match provenance {
+            OffsetProvenance::NoCapture => format!("- ({provenance})"),
+            _ => format!("{offset_ms} ms ({provenance})"),
+        };
         writeln!(
             f,
-            "offsets: ue={} ms ({}), mme={} ms ({})",
-            self.ue_offset_ms, self.ue_offset, self.mme_offset_ms, self.mme_offset
+            "offsets: ue={}, mme={}",
+            offset(self.ue_offset_ms, &self.ue_offset),
+            offset(self.mme_offset_ms, &self.mme_offset)
         )?;
         let anchors: Vec<String> = self
             .anchors_per_channel
@@ -389,11 +398,15 @@ fn shift(rows: &mut [Row], offset_ms: i64) {
 ///
 /// Fails when the Capture has rows, no offset was given and none can be estimated.
 fn clock_offset(
+    given: bool,
     manual: Option<i64>,
     rows: &[Row],
     estimate: impl FnOnce() -> Result<OffsetEstimate, String>,
     link: ClockLink,
 ) -> Result<(i64, OffsetProvenance), MergeError> {
+    if !given {
+        return Ok((0, OffsetProvenance::NoCapture));
+    }
     match manual {
         Some(offset_ms) => Ok((offset_ms, OffsetProvenance::Manual)),
         None if rows.is_empty() => Ok((0, OffsetProvenance::NotNeeded)),
@@ -413,17 +426,22 @@ fn clock_offset(
     }
 }
 
-/// Merge the three Captures.
+/// Merge the gNB Capture with the UE and core Captures, either of which may be
+/// left out (`None`): the merged log then has no rows of that Node and needs no
+/// clock offset for it.
 ///
 /// # Errors
 ///
 /// Fails when a Capture cannot be read as an Amarisoft log.
 pub fn merge(
-    ue: CaptureInput<'_>,
+    ue: Option<CaptureInput<'_>>,
     gnb: CaptureInput<'_>,
-    mme: CaptureInput<'_>,
+    mme: Option<CaptureInput<'_>>,
     options: &MergeOptions,
 ) -> Result<MergeOutput, MergeError> {
+    let (ue_given, mme_given) = (ue.is_some(), mme.is_some());
+    let absent = CaptureInput { name: "", text: "" };
+    let (ue, mme) = (ue.unwrap_or(absent), mme.unwrap_or(absent));
     let captures: [Vec<&str>; 3] = [
         gnb.text.lines().collect(),
         ue.text.lines().collect(),
@@ -435,6 +453,7 @@ pub fn merge(
     let mut mme_rows = read_rows(Node::Mme, mme_lines)?;
     cell::check_same_cell(ue_lines, gnb_lines)?;
     let (ue_offset_ms, ue_offset) = clock_offset(
+        ue_given,
         options.ue_offset_ms,
         &ue_rows,
         || phy::estimate_offset((&gnb_rows, gnb_lines), (&ue_rows, ue_lines)),
@@ -442,6 +461,7 @@ pub fn merge(
     )?;
     let gnb_pdus = ngap::pdus(Node::Gnb, &gnb_rows, gnb_lines);
     let (mme_offset_ms, mme_offset) = clock_offset(
+        mme_given,
         options.mme_offset_ms,
         &mme_rows,
         || ngap::estimate_offset(&gnb_pdus, &ngap::pdus(Node::Mme, &mme_rows, mme_lines)),
@@ -491,11 +511,11 @@ pub fn merge(
     }
 
     let inputs = serde_json::json!({
-        "ue": basename(ue.name),
+        "ue": ue_given.then(|| basename(ue.name)),
         "gnb": basename(gnb.name),
-        "mme": basename(mme.name),
-        "ue_offset_ms": ue_offset_ms,
-        "mme_offset_ms": mme_offset_ms,
+        "mme": mme_given.then(|| basename(mme.name)),
+        "ue_offset_ms": ue_given.then_some(ue_offset_ms),
+        "mme_offset_ms": mme_given.then_some(mme_offset_ms),
     });
     let mut text = format!("{MARKER}\n# Tramex-Inputs: {inputs}\n");
     for line in gnb_lines.iter().take_while(|line| line.starts_with('#')) {
