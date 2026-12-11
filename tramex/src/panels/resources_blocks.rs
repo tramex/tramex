@@ -1300,14 +1300,14 @@ impl ResourceBlocks {
         let slot = phy_info.slot;
         let spf = self.slots_per_frame();
         let frame_per_hfn = self.frame_per_hfn();
-        let Some(hfn) = self.hfn_tracker.hfn(event, frame, slot) else {
+        let Some(hfn) = self.hfn_tracker.hfn(event) else {
             return;
         };
 
         // Update limits: the first event starts the range (merged-log rows,
         // which can come out of radio order, may also start it earlier)
         let position = (hfn, frame, slot);
-        if self.start_limit == (0, 0, 0) || (event.merged.is_some() && position < self.start_limit) {
+        if self.phy_events.is_empty() || (event.merged.is_some() && position < self.start_limit) {
             self.start_limit = position;
         }
         self.end_limit = self.hfn_tracker.latest();

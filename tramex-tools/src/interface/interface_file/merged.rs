@@ -36,6 +36,13 @@ pub struct MergedContext {
 }
 
 impl MergedContext {
+    /// Value of the prefix field `key` (such as `hfn` or `ue_crc`), if the row has one
+    pub fn field(&self, key: &str) -> Option<&str> {
+        self.fields
+            .iter()
+            .find_map(|(name, value)| (name == key).then_some(value.as_str()))
+    }
+
     /// Line of this row in the Capture of `node`, if the row belongs to that Node
     pub fn line_in(&self, node: SourceLog) -> Option<usize> {
         if node == self.node {

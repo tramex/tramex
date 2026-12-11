@@ -50,7 +50,7 @@ impl MessageArrow {
     /// Determine arrow direction based on layer and direction
     fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
         // Only handle MAC, RLC, and PDCP layers, as logged by the UE or the gNB
-        if trace.node() == Some(SourceLog::MME) {
+        if crate::panels::logged_by(trace) == SourceLog::MME {
             return None;
         }
         let layer = match &trace.layer {

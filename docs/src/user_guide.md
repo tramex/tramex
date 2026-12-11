@@ -496,7 +496,7 @@ The `tramex-merge` command line merges the captures of one session, logged by a 
 tramex-merge --ue ue.log --gnb gnb.log --mme mme.log --output merged.log
 ```
 
-- The merged log follows the gNB capture's order. A PDSCH, PUSCH, PDCCH, PUCCH or PRACH that both the UE and the gNB logged becomes one **Merged row**, and so does an NGAP PDU that both the gNB and the core logged. Other UE and core rows are placed between gNB rows by time, each in its own capture's order.
+- The merged log follows the gNB capture's order. A PDSCH, PUSCH, PDCCH, PUCCH or PRACH that both the UE and the gNB logged becomes one **Merged row**, and so does an NGAP PDU that both the gNB and the core logged. Every other UE and core row stays after the merged row it follows in its own capture (PHY anchors for the UE, NGAP anchors for the core) and before the next one; between them it is placed by time.
 - The UE and core clocks are put on the gNB's clock. Each offset is estimated, from shared PHY rows (UE) and shared NGAP PDUs (core), unless it is given:
   - `--ue-offset-ms N`: milliseconds to add to the UE capture's timestamps
   - `--mme-offset-ms N`: milliseconds to add to the core capture's timestamps

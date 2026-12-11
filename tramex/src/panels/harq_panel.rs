@@ -98,16 +98,10 @@ impl<'a> UeView<'a> {
         let Some(merged) = trace.merged.as_deref() else {
             return Self::default();
         };
-        let field = |key: &str| {
-            merged
-                .fields
-                .iter()
-                .find_map(|(name, value)| (name == key).then_some(value.as_str()))
-        };
         Self {
             ue_row: merged.node == SourceLog::UE,
-            crc: field("ue_crc"),
-            ack: field("ue_ack"),
+            crc: merged.field("ue_crc"),
+            ack: merged.field("ue_ack"),
         }
     }
 
@@ -197,16 +191,18 @@ impl HarqArrow {
             PHYChannelData::Pusch {
                 retx, rv_idx, crc, ack, ..
             } => {
-                // The UL data CRC is the gNB's, apart from the feedback
+                // The UL data CRC, apart from the feedback; `ue_crc=` on a UE row
+                let crc_key = if ue.ue_row { "ue_crc" } else { "crc" };
                 let crc_str = crc.map_or("-", fmt_crc);
                 let (feedback, mismatch) = ue.feedback(ack.as_deref()).unwrap_or(("ack=-".to_string(), false));
                 feedback_mismatch = mismatch;
                 let label = format!(
-                    "{}:{} PUSCH retx={} rv_idx={} crc={} {}",
+                    "{}:{} PUSCH retx={} rv_idx={} {}={} {}",
                     phy.frame,
                     phy.slot,
                     fmt_opt(*retx),
                     fmt_opt(*rv_idx),
+                    crc_key,
                     crc_str,
                     feedback,
                 );
@@ -332,7 +328,7 @@ impl HarqPanel {
         // Recompute HFNs sequentially over the new window
         self.hfn_tracker = HfnTracker::default();
         arrows.retain_mut(|arrow| {
-            let hfn = self.hfn_tracker.hfn(&all_events[arrow.trace_index], arrow.frame, arrow.slot);
+            let hfn = self.hfn_tracker.hfn(&all_events[arrow.trace_index]);
             arrow.hfn = hfn.unwrap_or_default();
             hfn.is_some()
         });
@@ -578,7 +574,7 @@ impl EventSubscriber for HarqPanel {
             }
 
             // Rows with no known radio position are not plotted
-            let Some(hfn) = self.hfn_tracker.hfn(event, arrow.frame, arrow.slot) else {
+            let Some(hfn) = self.hfn_tracker.hfn(event) else {
                 return;
             };
             arrow.hfn = hfn;
@@ -722,6 +718,10 @@ mod tests {
             "UE line=5 hfn=0 | 10:34:51.305 [PHY] UL 019f 00 479f  203.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=10\n",
         );
         assert_eq!(pucch.label, "203:19 PUCCH format=1 ue_ack=10");
+        let pusch = arrow(
+            "UE line=6 hfn=0 | 10:34:51.349 [PHY] UL 019f 00 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 crc=OK ack=111\n",
+        );
+        assert_eq!(pusch.label, "208:8 PUSCH retx=- rv_idx=0 ue_crc=OK ue_ack=111");
     }
 
     #[test]

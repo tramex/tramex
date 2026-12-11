@@ -1,4 +1,5 @@
-//! Merge the full UE, gNB and core exports of the `tramex-tools` test fixtures.
+//! Merge the full UE, gNB and core Captures of the `tramex-tools` test fixtures
+//! (`tests/full/*-export.log`).
 //!
 //! Slow, so ignored by default:
 //! `cargo test -p tramex-merge --release --test full_export -- --ignored`.
@@ -62,7 +63,7 @@ fn rows(text: &str) -> Vec<Row<'_>> {
 
 #[test]
 #[ignore = "merges the full exports; run with --ignored"]
-fn the_full_exports_merge_into_the_known_log() {
+fn the_full_captures_merge_into_the_known_log() {
     let (ue, gnb, mme) = (fixture("ue-export.log"), fixture("enb-export.log"), fixture("mme-export.log"));
     let output = merge(
         CaptureInput {
@@ -94,7 +95,9 @@ fn the_full_exports_merge_into_the_known_log() {
         .map(|(node, lines)| (node, lines.collect()))
         .collect();
 
-    // Every retained block is byte-identical to its Capture once its prefix is removed
+    // Every retained block is identical to its Capture once its prefix is removed.
+    // The fixtures end their lines with CRLF and the merged log with LF (the
+    // merger writes LF), so lines are compared without their endings.
     for row in &rows {
         let capture = &captures[row.node];
         let start = row.line - 1;
@@ -111,17 +114,38 @@ fn the_full_exports_merge_into_the_known_log() {
     let gnb_lines: Vec<usize> = rows.iter().filter(|row| row.node == "GNB").map(|row| row.line).collect();
     assert!(gnb_lines.is_sorted(), "gNB rows out of order");
 
-    // The 17 known NGAP pairs are Merged rows of NGAP PDUs
-    let ngap_pairs: Vec<&Row<'_>> = rows
+    // The 17 known NGAP Anchors are Merged rows of NGAP PDUs: (gNB line, core line)
+    let known_anchors: [(usize, usize); 17] = [
+        (23519, 1952),
+        (23602, 2011),
+        (23627, 2035),
+        (25079, 2078),
+        (25148, 2225),
+        (25666, 2304),
+        (25858, 2344),
+        (25901, 2364),
+        (26000, 2457),
+        (26047, 2432),
+        (26115, 2661),
+        (26475, 2747),
+        (26538, 2901),
+        (26670, 2926),
+        (47710, 2968),
+        (47793, 3027),
+        (47818, 3051),
+    ];
+    let ngap_anchors: Vec<(usize, usize)> = rows
         .iter()
-        .filter(|row| row.counterpart.is_some_and(|(key, _)| key == "mme_line"))
+        .filter_map(|row| match row.counterpart {
+            Some(("mme_line", core_line)) => Some((row.line, core_line)),
+            _ => None,
+        })
         .collect();
+    assert_eq!(ngap_anchors, known_anchors);
     assert_eq!(output.report.ngap_anchors, 17);
     assert_eq!(output.report.ambiguous_pdus, 0);
-    assert_eq!(ngap_pairs.len(), 17);
-    for row in &ngap_pairs {
-        let (_, core_line) = row.counterpart.expect("a core line");
-        assert!(row.block[0].contains(" [NGAP] "), "GNB line {}", row.line);
+    for (gnb_line, core_line) in ngap_anchors {
+        assert!(captures["GNB"][gnb_line - 1].contains(" [NGAP] "), "GNB line {gnb_line}");
         assert!(captures["MME"][core_line - 1].contains(" [NGAP] "), "MME line {core_line}");
     }
 

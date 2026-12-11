@@ -48,17 +48,16 @@ struct MessageArrow {
 
 impl MessageArrow {
     /// Determine arrow endpoints from the row's layer, direction and, in a
-    /// merged log, the Node that logged it (`None`: an ordinary log, read as
-    /// the gNB's)
+    /// merged log, the Node that logged it
     fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
         let direction = trace.additional_infos.get_direction()?;
         let message = trace.additional_infos.get_message_name()?;
-        let node = trace.node();
+        let node = crate::panels::logged_by(trace);
 
         let (from, to) = match trace.layer {
             Layer::RRC => {
                 // RRC: UE <-> BST, as logged by one of them
-                if node == Some(SourceLog::MME) {
+                if node == SourceLog::MME {
                     return None;
                 }
                 match direction {
@@ -78,7 +77,7 @@ impl MessageArrow {
             Layer::NGAP => {
                 // NGAP: BST <-> CN; TO and FROM are read from the side of the
                 // Node that logged it
-                match (node.unwrap_or(SourceLog::ENB), direction) {
+                match (node, direction) {
                     (SourceLog::ENB, Direction::TO) | (SourceLog::MME, Direction::FROM) => (Hardware::BST, Hardware::CN),
                     (SourceLog::ENB, Direction::FROM) | (SourceLog::MME, Direction::TO) => (Hardware::CN, Hardware::BST),
                     _ => return None,
@@ -87,7 +86,7 @@ impl MessageArrow {
             Layer::GTPU => {
                 // GTPU: BST <-> CN (uses TO/FROM like NGAP), drawn only from the
                 // gNB's side
-                if node.is_some_and(|node| node != SourceLog::ENB) {
+                if node != SourceLog::ENB {
                     return None;
                 }
                 match direction {

@@ -19,6 +19,7 @@ use eframe::egui;
 use tramex_tools::data::{AdditionalInfos, Trace};
 use tramex_tools::interface::layer::Layer;
 use tramex_tools::interface::parser::parser_phy::PHYInfos;
+use tramex_tools::interface::types::SourceLog;
 
 /// Something to view in the demo windows
 pub trait PanelView {
@@ -74,6 +75,12 @@ pub(crate) fn focus_phy<'a>(event: &'a Trace, index: usize, events: &'a [Trace])
     carrier_phy(event, events)
 }
 
+/// Node that logged `trace`: its merged-log Node, or the gNB for a row of an
+/// ordinary log, which panels read as the gNB's as they always have
+pub(crate) fn logged_by(trace: &Trace) -> SourceLog {
+    trace.node().unwrap_or(SourceLog::ENB)
+}
+
 /// Frame numbers per hyper frame
 const FRAMES_PER_HFN: u16 = 1024;
 
@@ -94,15 +101,16 @@ pub(crate) struct HfnTracker {
 }
 
 impl HfnTracker {
-    /// HFN of the PHY row `trace` at `frame`/`slot`, or `None` for a merged-log
+    /// HFN of the PHY row `trace`, or `None` for another row or a merged-log
     /// row whose position the merger did not resolve
-    pub(crate) fn hfn(&mut self, trace: &Trace, frame: u16, slot: u8) -> Option<u32> {
+    pub(crate) fn hfn(&mut self, trace: &Trace) -> Option<u32> {
+        let AdditionalInfos::PHYInfos(phy) = &trace.additional_infos else {
+            return None;
+        };
+        let (frame, slot) = (phy.frame, phy.slot);
         let hfn = match &trace.merged {
             Some(merged) => {
-                let hfn = merged
-                    .fields
-                    .iter()
-                    .find_map(|(key, value)| (key == "hfn").then(|| value.parse::<u32>().ok()))??;
+                let hfn = merged.field("hfn")?.parse::<u32>().ok()?;
                 if self.latest.is_none_or(|latest| (hfn, frame, slot) > latest) {
                     self.latest = Some((hfn, frame, slot));
                 }
@@ -254,24 +262,10 @@ mod tests {
         data.events
     }
 
-    /// PHY infos of a trace
-    fn phy_of(trace: &Trace) -> &PHYInfos {
-        match &trace.additional_infos {
-            AdditionalInfos::PHYInfos(phy) => phy,
-            other => panic!("not a PHY trace: {other:?}"),
-        }
-    }
-
     /// Hyper-frame numbers given to `events`, in order
     fn hfns(events: &[Trace]) -> Vec<Option<u32>> {
         let mut tracker = HfnTracker::default();
-        events
-            .iter()
-            .map(|event| {
-                let phy = phy_of(event);
-                tracker.hfn(event, phy.frame, phy.slot)
-            })
-            .collect()
+        events.iter().map(|event| tracker.hfn(event)).collect()
     }
 
     #[test]

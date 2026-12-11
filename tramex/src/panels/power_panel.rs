@@ -75,7 +75,7 @@ impl PowerSample {
     /// measurement). In a merged log only gNB rows count: a UE row's values are
     /// what the UE transmitted, not what the gNB received.
     fn from_trace(trace: &Trace, index: usize) -> Option<Self> {
-        if trace.node().is_some_and(|node| node != SourceLog::ENB) {
+        if crate::panels::logged_by(trace) != SourceLog::ENB {
             return None;
         }
         let AdditionalInfos::PHYInfos(phy) = &trace.additional_infos else {
@@ -546,7 +546,7 @@ impl EventSubscriber for PowerPanel {
             return;
         };
         // Rows with no known radio position are not plotted
-        let Some(hfn) = self.hfn_tracker.hfn(event, sample.frame, sample.slot) else {
+        let Some(hfn) = self.hfn_tracker.hfn(event) else {
             return;
         };
         sample.hfn = hfn;
