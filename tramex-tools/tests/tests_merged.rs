@@ -195,16 +195,36 @@ fn ue_rows_take_a_merged_row_as_their_carrier() {
 }
 
 #[test]
-fn a_carrier_in_the_other_order_than_in_the_capture_is_refused() {
-    // The UE logged this MAC row (7208) before the PDSCH (7209), so that PDSCH did
-    // not carry it, even though the gNB order puts the PDSCH first.
+fn ue_rows_find_their_carrier_in_the_ue_capture_order() {
+    // The gNB order put the PDSCH after the UE MAC row it carried (UE lines 7209 < 7210).
     let text =
-        format!("# TRAMEX-MERGED 1\n{MERGED_PDSCH}\nUE line=7208 | 10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30\n");
-    assert_eq!(parents(&text), vec![Vec::<usize>::new(), Vec::new()]);
+        format!("# TRAMEX-MERGED 1\nUE line=7210 | 10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30\n{MERGED_PDSCH}\n");
+    assert_eq!(parents(&text), vec![vec![1], vec![]]);
 
-    // The UE logged this MAC row (7248) after the PUSCH (7247), so that PUSCH did
-    // not carry it, even though the gNB order puts the PUSCH last.
+    // The gNB order put the PUSCH before the UE MAC row it carries (UE lines 7246 < 7247).
     let text =
-        format!("# TRAMEX-MERGED 1\nUE line=7248 | 10:34:51.346 [MAC] UL 0001 00 479f  LCID:4 len=3\n{MERGED_PUSCH}\n");
-    assert_eq!(parents(&text), vec![Vec::<usize>::new(), Vec::new()]);
+        format!("# TRAMEX-MERGED 1\n{MERGED_PUSCH}\nUE line=7246 | 10:34:51.346 [MAC] UL 0001 00 479f  LCID:4 len=3\n");
+    assert_eq!(parents(&text), vec![vec![], vec![0]]);
+}
+
+#[test]
+fn a_carrier_moved_by_the_gnb_order_is_not_replaced_by_its_neighbour() {
+    // The UE decoded 208.1 (line 7209), then 208.2 (7211), then the MAC row of 208.2
+    // (7212). The gNB logged 208.2 last: in the merged log the MAC row sits after
+    // 208.1, but its carrier is 208.2.
+    let other_pdsch = "GNB line=1120 ue_line=7211 hfn=0 | 10:34:51.343 [PHY] DL 019f 01 479f   208.2 PDSCH: harq=7 prb=0:2 symb=1:13 k1=6 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 retx=0";
+    let text = format!(
+        "# TRAMEX-MERGED 1\n{MERGED_PDSCH}\nUE line=7212 | 10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30\n{other_pdsch}\n"
+    );
+    assert_eq!(parents(&text), vec![vec![], vec![2], vec![]]);
+}
+
+#[test]
+fn a_pusch_the_gnb_failed_to_decode_still_carries_what_the_ue_sent() {
+    let failed = MERGED_PUSCH.replace("crc=OK", "crc=FAIL");
+    let ue_mac = "UE line=7246 | 10:34:51.346 [MAC] UL 0001 00 479f  LCID:4 len=3";
+    let gnb_mac = "GNB line=1236 | 10:34:51.350 [MAC] UL 019f 01 479f  LCID:4 len=3";
+    let text = format!("# TRAMEX-MERGED 1\n{ue_mac}\n{failed}\n{gnb_mac}\n");
+    // The UE sent its MAC row on it; the gNB decoded nothing from it.
+    assert_eq!(parents(&text), vec![vec![1], vec![], vec![]]);
 }

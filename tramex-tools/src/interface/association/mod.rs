@@ -7,7 +7,7 @@ mod matcher;
 mod relation;
 mod rules;
 
-pub use matcher::TraceMatcher;
+pub use matcher::{CaptureOrder, TraceMatcher};
 pub use relation::{AssociationStatus, TraceRelation};
 pub use rules::{
     ASSOCIATION_SEARCH_WINDOW, ASSOCIATION_SEARCH_WINDOW_PHY, AssociationRule, AssociationRules, NasToRrcRule,
@@ -34,6 +34,7 @@ pub const ASSOCIATION_LOOKBACK_WINDOW: usize = 32;
 pub fn compute_associations(events: &mut [Trace], rules: &AssociationRules, start_index: usize) {
     let trace_count = events.len();
     let perspective = rules.perspective();
+    let order = CaptureOrder::new(events);
 
     for index in start_index..trace_count {
         // Check if we're in the lookback window for recomputation
@@ -68,7 +69,7 @@ pub fn compute_associations(events: &mut [Trace], rules: &AssociationRules, star
         // Try each applicable rule
         let mut found = false;
         for rule in applicable_rules {
-            let status = TraceMatcher::find_relative(index, events, rule, perspective);
+            let status = TraceMatcher::find_relative(index, events, &order, rule, perspective);
 
             // If found, set parent/child based on rule's direction
             if let AssociationStatus::Found(target_indices) = status {

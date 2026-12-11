@@ -591,10 +591,12 @@ impl AssociationRule for ToPhyRule {
             return false;
         }
 
+        // A Merged row seen from the UE: its header (UE id, CRC) is the gNB's view.
+        let gnb_view_of_ue_row = trace.node() != candidate.node();
+
         // UE id is a weak filter: only reject when both traces carry a UE id and they differ.
-        // UE ids are local to each Node: a Merged row seen from the other Node of its
-        // Anchor carries the gNB's id, and its RNTI already matched the UE's row.
-        if trace.node() == candidate.node()
+        // UE ids are local to each Node; a Merged row's RNTI already matched the UE's row.
+        if !gnb_view_of_ue_row
             && let (Some(trace_ue), Some(candidate_ue)) = (trace.ue_id, candidate.ue_id)
             && trace_ue != candidate_ue
         {
@@ -611,9 +613,10 @@ impl AssociationRule for ToPhyRule {
 
         match expected_direction {
             // UL: accept only a PUSCH with a passing CRC (failed decodes carry nothing).
+            // The UE sent its data even when the gNB then failed to decode it.
             Direction::UL => {
                 phy.channel_type == PHYChannelType::PUSCH
-                    && !matches!(phy.channel_data, PHYChannelData::Pusch { crc: Some(false), .. })
+                    && (gnb_view_of_ue_row || !matches!(phy.channel_data, PHYChannelData::Pusch { crc: Some(false), .. }))
             }
             // DL: accept only a PDSCH (PDCCH/PUCCH/PRACH never carry higher-layer data).
             _ => phy.channel_type == PHYChannelType::PDSCH,

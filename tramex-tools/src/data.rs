@@ -1,6 +1,6 @@
 //! This module contains the data structures used to store the data of the application.
 use crate::asn1_parser::parse_asn1_to_json;
-use crate::interface::association::{AssociationRules, AssociationStatus, TraceMatcher, TraceRelation};
+use crate::interface::association::{AssociationRules, AssociationStatus, CaptureOrder, TraceMatcher, TraceRelation};
 use crate::interface::{
     interface_file::merged::MergedContext,
     layer::Layer,
@@ -69,8 +69,9 @@ impl Data {
 
         // Try each applicable rule
         let applicable_rules = rules.rules_for_layer(&layer);
+        let order = CaptureOrder::new(&self.events);
         for rule in applicable_rules {
-            let status = TraceMatcher::find_relative(index, &self.events, rule, rules.perspective());
+            let status = TraceMatcher::find_relative(index, &self.events, &order, rule, rules.perspective());
 
             // Update the trace's relation
             // If we found a parent, set the relations
