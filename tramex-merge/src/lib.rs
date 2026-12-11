@@ -1,14 +1,16 @@
 //! Merge a UE, a gNB and a core Capture into one Tramex merged log.
 //!
 //! The gNB Capture is the Backbone: its Capture order is the order of the
-//! merged log. The UE clock offset is estimated from the PHY rows unless given,
-//! the gNB header must describe its cell, and a UE header that describes one
-//! must describe the same cell. A PDSCH, PUSCH,
-//! PDCCH, PUCCH or PRACH logged by both the UE and the gNB is an Anchor and
-//! becomes one Merged row: the gNB block, with `ue_line=` and the UE header fields
-//! the gNB lacks or reports differently (`ue_<key>=`). Other UE and core rows are
-//! placed between gNB rows by corrected timestamp, each in its own Capture order,
-//! and UE rows never move past the next Anchor. Every row header gets a
+//! merged log. The gNB header must describe its cell, and a UE header that
+//! describes one must describe the same cell. The UE and core clock offsets are
+//! estimated from the PHY rows and the NGAP PDUs unless given.
+//!
+//! A PDSCH, PUSCH, PDCCH, PUCCH or PRACH logged by both the UE and the gNB is an
+//! Anchor and becomes one Merged row: the gNB block, with `ue_line=` and the UE
+//! header fields the gNB lacks or reports differently (`ue_<key>=`). An NGAP PDU
+//! logged by both the gNB and the core likewise gets `mme_line=` and `mme_<key>=`.
+//! Other UE and core rows are placed between gNB rows by corrected timestamp, each
+//! in its own Capture order, never past the next Anchor. Every row header gets a
 //! `NODE line=<n> … | ` prefix (`hfn=` on PHY rows: the SFN epoch); the original
 //! blocks are otherwise copied unchanged.
 #![deny(
@@ -23,6 +25,8 @@
 
 mod capture;
 mod cell;
+mod ngap;
+mod offset;
 mod phy;
 
 use std::fmt;
@@ -31,7 +35,35 @@ use std::path::Path;
 use tramex_tools::interface::interface_file::merged::MARKER;
 
 use capture::{Node, Row, read_rows};
-use phy::{Anchor, PhyRow, estimate_offset, extra_fields, find_anchors, place_on_radio_grid};
+use offset::OffsetEstimate;
+use phy::{PhyRow, extra_fields, place_on_radio_grid};
+
+/// One Anchor: a gNB row and the row of another Node that record the same event
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Anchor {
+    /// Index of the gNB row
+    pub(crate) gnb: usize,
+    /// Index of the other Node's row
+    pub(crate) counterpart: usize,
+}
+
+/// The other row of an Anchor, with the header fields it adds to the Merged row
+type Counterpart<'a> = (&'a Row, Vec<(&'a str, &'a str)>);
+
+/// Number of Anchors whose counterpart row comes before the counterpart row of an
+/// Anchor earlier in the Backbone: there the gNB order wins over the other Capture
+/// order. `anchors` are sorted by gNB row.
+fn crossing(anchors: &[Anchor]) -> usize {
+    let mut latest = None;
+    anchors
+        .iter()
+        .filter(|anchor| {
+            let crosses = latest.is_some_and(|latest| anchor.counterpart < latest);
+            latest = latest.max(Some(anchor.counterpart));
+            crosses
+        })
+        .count()
+}
 
 /// One input Capture: its file name (basename only is written) and its text.
 #[derive(Debug, Clone, Copy)]
@@ -48,8 +80,9 @@ pub struct MergeOptions {
     /// Added to every UE timestamp, in milliseconds; estimated from the PHY rows
     /// when `None`
     pub ue_offset_ms: Option<i64>,
-    /// Added to every core timestamp, in milliseconds
-    pub mme_offset_ms: i64,
+    /// Added to every core timestamp, in milliseconds; estimated from the NGAP
+    /// PDUs when `None`
+    pub mme_offset_ms: Option<i64>,
 }
 
 /// Where a clock offset came from
@@ -92,6 +125,12 @@ pub struct MergeReport {
     pub ue_offset: OffsetProvenance,
     /// Core offset applied, in milliseconds
     pub mme_offset_ms: i64,
+    /// Where the core offset came from
+    pub mme_offset: OffsetProvenance,
+    /// gNB↔core NGAP Anchors
+    pub ngap_anchors: usize,
+    /// NGAP PDUs left unmerged because more than one counterpart was in the window
+    pub ambiguous_pdus: usize,
     /// UE↔gNB Anchors per channel, by channel name
     pub anchors_per_channel: Vec<(String, usize)>,
     /// Anchors whose UE row was placed by the gNB order against the UE Capture order
@@ -105,8 +144,8 @@ impl fmt::Display for MergeReport {
         writeln!(f, "rows: gnb={} ue={} mme={}", self.gnb_rows, self.ue_rows, self.mme_rows)?;
         writeln!(
             f,
-            "offsets: ue={} ms ({}), mme={} ms",
-            self.ue_offset_ms, self.ue_offset, self.mme_offset_ms
+            "offsets: ue={} ms ({}), mme={} ms ({})",
+            self.ue_offset_ms, self.ue_offset, self.mme_offset_ms, self.mme_offset
         )?;
         let anchors: Vec<String> = self
             .anchors_per_channel
@@ -126,6 +165,11 @@ impl fmt::Display for MergeReport {
             f,
             "crossing anchors (gNB order kept): {}, ambiguous PHY rows left unmerged: {}",
             self.crossing_anchors, self.ambiguous_rows
+        )?;
+        write!(
+            f,
+            "\ngnb-mme anchors: NGAP={}, ambiguous NGAP PDUs left unmerged: {}",
+            self.ngap_anchors, self.ambiguous_pdus
         )
     }
 }
@@ -204,7 +248,7 @@ fn is_radio_comment(line: &str) -> bool {
 
 /// Where each row of a Capture goes in the Backbone: `Some(j)` inserts it just
 /// before Backbone row `j` (or at the end when `j` is the Backbone length), `None`
-/// means the row is the UE side of an Anchor and is written in its Merged row.
+/// means the row is the counterpart of an Anchor and is written in its Merged row.
 ///
 /// Rows between two Anchors keep their Capture order and stay after the Anchor
 /// they follow in that order; within those limits they go by corrected time, never
@@ -212,7 +256,7 @@ fn is_radio_comment(line: &str) -> bool {
 fn insertion_points(backbone: &[Row], rows: &[Row], anchors: &[Anchor]) -> Vec<Option<usize>> {
     let mut anchor_of_row = vec![None; rows.len()];
     for anchor in anchors {
-        anchor_of_row[anchor.ue] = Some(anchor.gnb);
+        anchor_of_row[anchor.counterpart] = Some(anchor.gnb);
     }
     let mut anchored: Vec<usize> = anchors.iter().map(|anchor| anchor.gnb).collect();
     anchored.sort_unstable();
@@ -250,12 +294,12 @@ fn write_block(text: &mut String, prefix: &str, lines: &[&str], row: &Row) {
     }
 }
 
-/// Prefix of a row: its Node, its line, the line of its UE counterpart for a
-/// Merged row and, for PHY rows, its SFN epoch
-fn prefix(row: &Row, ue_counterpart: Option<&Row>, phy: Option<&PhyRow<'_>>) -> String {
+/// Prefix of a row: its Node, its line, the line of its counterpart for a
+/// Merged row (`ue_line=`, `mme_line=`) and, for PHY rows, its SFN epoch
+fn prefix(row: &Row, counterpart: Option<&Row>, phy: Option<&PhyRow<'_>>) -> String {
     let mut prefix = format!("{} line={}", row.node.label(), row.line());
-    if let Some(ue_row) = ue_counterpart {
-        prefix.push_str(&format!(" ue_line={}", ue_row.line()));
+    if let Some(other) = counterpart {
+        prefix.push_str(&format!(" {}_line={}", other.node.label().to_lowercase(), other.line()));
     }
     if let Some(phy) = phy {
         prefix.push_str(&format!(" hfn={}", phy.hfn));
@@ -267,6 +311,34 @@ fn prefix(row: &Row, ue_counterpart: Option<&Row>, phy: Option<&PhyRow<'_>>) -> 
 fn shift(rows: &mut [Row], offset_ms: i64) {
     for row in rows {
         row.corrected_ms += offset_ms;
+    }
+}
+
+/// The clock offset of one Capture: the user's, none for an empty Capture, or
+/// the estimate
+///
+/// # Errors
+///
+/// Fails when the Capture has rows, no offset was given and none can be estimated.
+fn clock_offset(
+    manual: Option<i64>,
+    rows: &[Row],
+    estimate: impl FnOnce() -> Result<OffsetEstimate, String>,
+    link: &'static str,
+    option: &'static str,
+) -> Result<(i64, OffsetProvenance), MergeError> {
+    match manual {
+        Some(offset_ms) => Ok((offset_ms, OffsetProvenance::Manual)),
+        None if rows.is_empty() => Ok((0, OffsetProvenance::NotNeeded)),
+        None => {
+            let estimate = estimate().map_err(|reason| MergeError::NoClockOffset { link, reason, option })?;
+            Ok((
+                estimate.offset_ms,
+                OffsetProvenance::Estimated {
+                    supporting_rows: estimate.supporting_rows,
+                },
+            ))
+        }
     }
 }
 
@@ -291,31 +363,49 @@ pub fn merge(
     let mut ue_rows = read_rows(Node::Ue, ue_lines)?;
     let mut mme_rows = read_rows(Node::Mme, mme_lines)?;
     cell::check_same_cell(ue_lines, gnb_lines)?;
-    let (ue_offset_ms, ue_offset) = match options.ue_offset_ms {
-        Some(offset_ms) => (offset_ms, OffsetProvenance::Manual),
-        None if ue_rows.is_empty() => (0, OffsetProvenance::NotNeeded),
-        None => {
-            let estimate = estimate_offset((&gnb_rows, gnb_lines), (&ue_rows, ue_lines)).map_err(|reason| {
-                MergeError::NoClockOffset {
-                    link: "UE↔gNB",
-                    reason,
-                    option: "--ue-offset-ms",
-                }
-            })?;
-            (
-                estimate.offset_ms,
-                OffsetProvenance::Estimated {
-                    supporting_rows: estimate.supporting_rows,
-                },
-            )
-        }
-    };
+    let (ue_offset_ms, ue_offset) = clock_offset(
+        options.ue_offset_ms,
+        &ue_rows,
+        || phy::estimate_offset((&gnb_rows, gnb_lines), (&ue_rows, ue_lines)),
+        "UE↔gNB",
+        "--ue-offset-ms",
+    )?;
+    let gnb_pdus = ngap::pdus(Node::Gnb, &gnb_rows, gnb_lines);
+    let (mme_offset_ms, mme_offset) = clock_offset(
+        options.mme_offset_ms,
+        &mme_rows,
+        || ngap::estimate_offset(&gnb_pdus, &ngap::pdus(Node::Mme, &mme_rows, mme_lines)),
+        "gNB↔MME",
+        "--mme-offset-ms",
+    )?;
     shift(&mut ue_rows, ue_offset_ms);
-    shift(&mut mme_rows, options.mme_offset_ms);
+    shift(&mut mme_rows, mme_offset_ms);
 
     let (gnb_phy, ue_phy) = place_on_radio_grid((&gnb_rows, gnb_lines), (&ue_rows, ue_lines));
-    let anchors = find_anchors(&gnb_phy, &ue_phy);
-    let ue_of_gnb = anchors.ue_of_gnb(gnb_rows.len());
+    let phy_anchors = phy::find_anchors(&gnb_phy, &ue_phy);
+    let mme_pdus = ngap::pdus(Node::Mme, &mme_rows, mme_lines);
+    let ngap_anchors = ngap::find_anchors(&gnb_pdus, &mme_pdus);
+
+    // The counterpart of each gNB row that is one side of an Anchor, with the
+    // header fields it adds to the Merged row
+    let mut counterpart_of_gnb: Vec<Option<Counterpart<'_>>> = vec![None; gnb_rows.len()];
+    for anchor in &phy_anchors.pairs {
+        let extra = match (&gnb_phy[anchor.gnb], &ue_phy[anchor.counterpart]) {
+            (Some(gnb_phy_row), Some(ue_phy_row)) => extra_fields(&gnb_phy_row.header.fields, &ue_phy_row.header.fields),
+            _ => Vec::new(),
+        };
+        counterpart_of_gnb[anchor.gnb] = Some((&ue_rows[anchor.counterpart], extra));
+    }
+    for anchor in &ngap_anchors.pairs {
+        let extra = match (
+            ngap::pdu_at(&gnb_pdus, anchor.gnb),
+            ngap::pdu_at(&mme_pdus, anchor.counterpart),
+        ) {
+            (Some(gnb_pdu), Some(mme_pdu)) => extra_fields(&gnb_pdu.fields, &mme_pdu.fields),
+            _ => Vec::new(),
+        };
+        counterpart_of_gnb[anchor.gnb] = Some((&mme_rows[anchor.counterpart], extra));
+    }
 
     // UE and core rows, grouped by the Backbone row they go before
     let mut before_backbone_row: Vec<Vec<(&Row, Option<&PhyRow<'_>>)>> = vec![Vec::new(); gnb_rows.len() + 1];
@@ -323,11 +413,12 @@ pub fn merge(
         ue_rows
             .iter()
             .zip(ue_phy.iter().map(Option::as_ref))
-            .zip(insertion_points(&gnb_rows, &ue_rows, &anchors.pairs));
-    let mme_rows_placed = mme_rows
-        .iter()
-        .zip(std::iter::repeat(None))
-        .zip(insertion_points(&gnb_rows, &mme_rows, &[]));
+            .zip(insertion_points(&gnb_rows, &ue_rows, &phy_anchors.pairs));
+    let mme_rows_placed =
+        mme_rows
+            .iter()
+            .zip(std::iter::repeat(None))
+            .zip(insertion_points(&gnb_rows, &mme_rows, &ngap_anchors.pairs));
     for ((row, phy), point) in ue_rows_placed.chain(mme_rows_placed) {
         if let Some(point) = point {
             before_backbone_row[point].push((row, phy));
@@ -339,7 +430,7 @@ pub fn merge(
         "gnb": basename(gnb.name),
         "mme": basename(mme.name),
         "ue_offset_ms": ue_offset_ms,
-        "mme_offset_ms": options.mme_offset_ms,
+        "mme_offset_ms": mme_offset_ms,
     });
     let mut text = format!("{MARKER}\n# Tramex-Inputs: {inputs}\n");
     for line in gnb_lines.iter().take_while(|line| line.starts_with('#')) {
@@ -357,11 +448,12 @@ pub fn merge(
             break;
         };
         let gnb_phy_row = gnb_phy[gnb_idx].as_ref();
-        let ue_phy_row = ue_of_gnb[gnb_idx].and_then(|ue_idx| ue_phy[ue_idx].as_ref());
-        let mut gnb_prefix = prefix(gnb_row, ue_of_gnb[gnb_idx].map(|ue_idx| &ue_rows[ue_idx]), gnb_phy_row);
-        if let (Some(gnb_phy_row), Some(ue_phy_row)) = (gnb_phy_row, ue_phy_row) {
-            for (key, value) in extra_fields(&gnb_phy_row.header, &ue_phy_row.header) {
-                gnb_prefix.push_str(&format!(" ue_{key}={value}"));
+        let counterpart = counterpart_of_gnb[gnb_idx].as_ref();
+        let mut gnb_prefix = prefix(gnb_row, counterpart.map(|(row, _)| *row), gnb_phy_row);
+        if let Some((row, extra)) = counterpart {
+            let node = row.node.label().to_lowercase();
+            for (key, value) in extra {
+                gnb_prefix.push_str(&format!(" {node}_{key}={value}"));
             }
         }
         write_block(&mut text, &gnb_prefix, gnb_lines, gnb_row);
@@ -373,10 +465,13 @@ pub fn merge(
         mme_rows: mme_rows.len(),
         ue_offset_ms,
         ue_offset,
-        mme_offset_ms: options.mme_offset_ms,
-        crossing_anchors: anchors.crossing(),
-        anchors_per_channel: anchors.per_channel,
-        ambiguous_rows: anchors.ambiguous_rows,
+        mme_offset_ms,
+        mme_offset,
+        crossing_anchors: crossing(&phy_anchors.pairs),
+        anchors_per_channel: phy_anchors.per_channel,
+        ambiguous_rows: phy_anchors.ambiguous_rows,
+        ngap_anchors: ngap_anchors.pairs.len(),
+        ambiguous_pdus: ngap_anchors.ambiguous_pdus,
     };
     Ok(MergeOutput { text, report })
 }

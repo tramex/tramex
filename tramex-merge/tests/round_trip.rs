@@ -95,7 +95,7 @@ fn each_node_keeps_the_associations_of_its_own_capture() {
         // The two fixtures were recorded at different times: overlap them.
         &MergeOptions {
             ue_offset_ms: Some(9_954_551),
-            mme_offset_ms: 0,
+            mme_offset_ms: Some(0),
         },
     )
     .expect("merge succeeds");
@@ -151,7 +151,7 @@ fn a_merged_row_carries_the_rows_of_both_nodes() {
         },
         &MergeOptions {
             ue_offset_ms: Some(0),
-            mme_offset_ms: 0,
+            mme_offset_ms: Some(0),
         },
     )
     .expect("merge succeeds");

@@ -50,7 +50,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 options.ue_offset_ms = Some(value()?.parse().map_err(|_| "--ue-offset-ms needs an integer")?);
             }
             "--mme-offset-ms" => {
-                options.mme_offset_ms = value()?.parse().map_err(|_| "--mme-offset-ms needs an integer")?;
+                options.mme_offset_ms = Some(value()?.parse().map_err(|_| "--mme-offset-ms needs an integer")?);
             }
             other => return Err(format!("unknown argument {other}")),
         }

@@ -228,3 +228,16 @@ fn a_pusch_the_gnb_failed_to_decode_still_carries_what_the_ue_sent() {
     // The UE sent its MAC row on it; the gNB decoded nothing from it.
     assert_eq!(parents(&text), vec![vec![1], vec![], vec![]]);
 }
+
+#[test]
+fn merged_ngap_rows_keep_their_core_line_and_fields() {
+    let text = "# TRAMEX-MERGED 1\nGNB line=23519 mme_line=1952 mme_stream=3 | 10:34:57.030 [NGAP] TO 01de 01a0 127.0.1.100:38412 Uplink NAS transport\n        initiatingMessage: {\n        }\n";
+    let (data, errors) = load(text);
+    assert!(errors.is_empty(), "errors: {errors:?}");
+    let trace = &data.events[0];
+    assert_eq!(trace.line_in(SourceLog::ENB), Some(23519));
+    assert_eq!(trace.line_in(SourceLog::MME), Some(1952));
+    assert_eq!(trace.line_in(SourceLog::UE), None);
+    let merged = trace.merged.as_ref().expect("merged row");
+    assert_eq!(merged.fields, vec![("mme_stream".to_string(), "3".to_string())]);
+}

@@ -3,7 +3,7 @@ use tramex_merge::{CaptureInput, MergeError, MergeOptions, OffsetProvenance, mer
 /// Clocks already aligned: these tests have too few PHY rows to estimate an offset
 const ALIGNED: MergeOptions = MergeOptions {
     ue_offset_ms: Some(0),
-    mme_offset_ms: 0,
+    mme_offset_ms: Some(0),
 };
 
 fn capture<'a>(name: &'a str, text: &'a str) -> CaptureInput<'a> {
@@ -130,7 +130,7 @@ fn manual_offsets_shift_ue_and_core_rows() {
     let mme = "10:00:00.050 [NAS] FROM 1a  m\n";
     let options = MergeOptions {
         ue_offset_ms: Some(20),
-        mme_offset_ms: -45,
+        mme_offset_ms: Some(-45),
     };
     assert_eq!(
         merge_texts(ue, gnb, mme, options),
@@ -174,7 +174,7 @@ fn header_keeps_input_names_offsets_and_gnb_radio_comments_only() {
         capture("mme-export.log", ""),
         &MergeOptions {
             ue_offset_ms: Some(-1),
-            mme_offset_ms: 0,
+            mme_offset_ms: Some(0),
         },
     )
     .expect("merge succeeds");
@@ -495,7 +495,7 @@ fn a_manual_offset_replaces_the_estimate() {
     let (gnb, ue) = skewed_captures(9_954_551, &[100, 101, 102, 103]);
     let options = MergeOptions {
         ue_offset_ms: Some(9_954_555),
-        mme_offset_ms: 0,
+        mme_offset_ms: Some(0),
     };
     let out = merge(capture("ue.log", &ue), gnb_capture(&gnb), capture("mme.log", ""), &options).expect("merge succeeds");
     assert_eq!(out.report.ue_offset_ms, 9_954_555);
@@ -621,4 +621,166 @@ fn a_gnb_capture_without_a_cell_header_is_not_merged() {
 #[test]
 fn a_ue_capture_without_a_cell_header_is_merged() {
     assert_eq!(merge_cells("", &gnb_cell(500, 1)), Ok(()));
+}
+
+/// An NGAP block carrying a NAS PDU: `hex` adds a wire dump, `indent` sets the
+/// body indentation (Nodes indent differently)
+fn ngap(time: &str, header: &str, nas: &str, hex: Option<&str>, indent: usize) -> String {
+    let pad = " ".repeat(indent);
+    // Real dumps pad the hex part to 49 columns before the ASCII column.
+    let dump = hex.map_or(String::new(), |hex| format!("{pad}0000:  {hex:<49}  ..@A\n"));
+    format!(
+        "{time} [NGAP] {header}\n{dump}{pad}initiatingMessage: {{\n{pad}  procedureCode id-UplinkNASTransport,\n{pad}  value '{nas}'H\n{pad}}}\n"
+    )
+}
+
+/// gNB-side and core-side copies of one Uplink NAS transport, the core clock `skew_ms` ahead
+fn uplink_nas(gnb_time: &str, core_time: &str, nas: &str) -> (String, String) {
+    (
+        ngap(
+            gnb_time,
+            "TO 01de 01a0 127.0.1.100:38412 Uplink NAS transport",
+            nas,
+            Some("00 2e 40 41"),
+            8,
+        ),
+        ngap(core_time, "FROM 01de 01a0 127.0.1.1:38321 Uplink NAS transport", nas, None, 4),
+    )
+}
+
+/// Merge gNB and core Captures made of these PDU pairs, with `options`
+fn merge_ngap(
+    pairs: &[(String, String)],
+    extra_core: &str,
+    options: &MergeOptions,
+) -> Result<tramex_merge::MergeOutput, MergeError> {
+    let gnb: String = pairs.iter().map(|(gnb, _)| gnb.as_str()).collect();
+    let mut core: String = pairs.iter().map(|(_, core)| core.as_str()).collect();
+    core.push_str(extra_core);
+    merge(
+        capture("ue.log", ""),
+        gnb_capture(&gnb),
+        capture("mme.log", Box::leak(core.into_boxed_str())),
+        options,
+    )
+}
+
+/// Prefix of each row of a merged log
+fn row_prefixes(text: &str) -> Vec<&str> {
+    body(text)
+        .iter()
+        .filter(|line| !line.starts_with(' '))
+        .map(|row| row.split(" | ").next().unwrap_or_default())
+        .collect()
+}
+
+/// Three Uplink NAS transports, the core logging each 1 ms later
+fn three_uplinks() -> Vec<(String, String)> {
+    vec![
+        uplink_nas("10:00:00.000", "10:00:00.001", "7E01"),
+        uplink_nas("10:00:00.100", "10:00:00.101", "7E02"),
+        uplink_nas("10:00:00.200", "10:00:00.201", "7E03"),
+    ]
+}
+
+#[test]
+fn ngap_pdus_seen_by_gnb_and_core_become_merged_rows() {
+    // The NAS values differ although the message names repeat: each finds its own copy.
+    let out = merge_ngap(&three_uplinks(), "", &MergeOptions::default()).expect("merge succeeds");
+    assert_eq!(
+        row_prefixes(&out.text),
+        vec!["GNB line=2 mme_line=1", "GNB line=8 mme_line=6", "GNB line=14 mme_line=11"]
+    );
+    assert_eq!(out.report.ngap_anchors, 3);
+    assert_eq!(out.report.mme_offset_ms, -1);
+    assert_eq!(out.report.mme_offset, OffsetProvenance::Estimated { supporting_rows: 3 });
+}
+
+#[test]
+fn complete_wire_bytes_that_disagree_are_not_a_pair() {
+    let mut pairs = three_uplinks();
+    // Same decoded body, but the core's wire dump disagrees with the gNB's.
+    pairs[1].1 = pairs[1].1.replace(
+        "    initiatingMessage",
+        &format!("    0000:  {:<49}  ..@B\n    initiatingMessage", "00 2e 40 42"),
+    );
+    let out = merge_ngap(&pairs, "", &ALIGNED).expect("merge succeeds");
+    assert_eq!(out.report.ngap_anchors, 2);
+    assert!(
+        row_prefixes(&out.text).contains(&"MME line=6"),
+        "{:?}",
+        row_prefixes(&out.text)
+    );
+}
+
+#[test]
+fn a_truncated_body_is_not_a_pair() {
+    let mut pairs = three_uplinks();
+    pairs[1].1 = pairs[1].1.replace("      value '7E02'H\n", "      value '7E02'H\n    ...\n");
+    let out = merge_ngap(&pairs, "", &ALIGNED).expect("merge succeeds");
+    assert_eq!(out.report.ngap_anchors, 2);
+}
+
+#[test]
+fn pdus_logged_in_the_same_direction_by_both_nodes_are_not_a_pair() {
+    let mut pairs = three_uplinks();
+    pairs[1].1 = pairs[1].1.replace("FROM 01de", "TO 01de");
+    let out = merge_ngap(&pairs, "", &ALIGNED).expect("merge succeeds");
+    assert_eq!(out.report.ngap_anchors, 2);
+}
+
+#[test]
+fn core_only_rows_are_kept_and_placed_between_ngap_anchors() {
+    let pairs = three_uplinks();
+    let gnb: String = pairs.iter().map(|(gnb, _)| gnb.as_str()).collect();
+    // The core logged an IMS row between its second and third PDU.
+    let core = format!(
+        "{}{}10:00:00.150 [IMS] FROM 1a  SIP REGISTER\n{}",
+        pairs[0].1, pairs[1].1, pairs[2].1
+    );
+    let out = merge(
+        capture("ue.log", ""),
+        gnb_capture(&gnb),
+        capture("mme.log", &core),
+        &MergeOptions::default(),
+    )
+    .expect("merge succeeds");
+    assert_eq!(
+        row_prefixes(&out.text),
+        vec![
+            "GNB line=2 mme_line=1",
+            "GNB line=8 mme_line=6",
+            "MME line=11",
+            "GNB line=14 mme_line=12"
+        ]
+    );
+}
+
+#[test]
+fn a_manual_core_offset_replaces_the_estimate() {
+    let options = MergeOptions {
+        ue_offset_ms: None,
+        mme_offset_ms: Some(-2),
+    };
+    let out = merge_ngap(&three_uplinks(), "", &options).expect("merge succeeds");
+    assert_eq!(out.report.mme_offset_ms, -2);
+    assert_eq!(out.report.mme_offset, OffsetProvenance::Manual);
+    assert_eq!(out.report.ngap_anchors, 3);
+}
+
+#[test]
+fn without_a_core_estimate_or_offset_the_merge_stops() {
+    let err = merge_ngap(&three_uplinks()[..2], "", &MergeOptions::default()).expect_err("two pairs are not enough");
+    assert!(matches!(err, MergeError::NoClockOffset { .. }), "{err:?}");
+    assert!(err.to_string().contains("gNB↔MME"), "{err}");
+    assert!(err.to_string().contains("--mme-offset-ms"), "{err}");
+}
+
+#[test]
+fn a_hex_dump_whose_text_column_ends_in_dots_is_not_a_truncation() {
+    let mut pairs = three_uplinks();
+    // Real dump line: bytes 0x20 0x01 0xdf 0x00 print as " ...".
+    pairs[1].0 = pairs[1].0.replace("  ..@A\n", "  .,@......... ...\n");
+    let out = merge_ngap(&pairs, "", &ALIGNED).expect("merge succeeds");
+    assert_eq!(out.report.ngap_anchors, 3);
 }
