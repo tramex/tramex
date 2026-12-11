@@ -1,7 +1,9 @@
 //! Merge a UE, a gNB and a core Capture into one Tramex merged log.
 //!
 //! The gNB Capture is the Backbone: its Capture order is the order of the
-//! merged log. A PDSCH or PUSCH logged by both the UE and the gNB is an Anchor and
+//! merged log. The UE clock offset is estimated from the PHY rows unless given,
+//! and the UE and gNB Captures must describe the same cell. A PDSCH, PUSCH,
+//! PDCCH, PUCCH or PRACH logged by both the UE and the gNB is an Anchor and
 //! becomes one Merged row: the gNB block, with `ue_line=` and the UE header fields
 //! the gNB lacks or reports differently (`ue_<key>=`). Other UE and core rows are
 //! placed between gNB rows by corrected timestamp, each in its own Capture order,
@@ -19,6 +21,7 @@
 #![allow(clippy::multiple_crate_versions)]
 
 mod capture;
+mod cell;
 mod phy;
 
 use std::fmt;
@@ -27,7 +30,7 @@ use std::path::Path;
 use tramex_tools::interface::interface_file::merged::MARKER;
 
 use capture::{Node, Row, read_rows};
-use phy::{Anchor, PhyRow, extra_fields, find_anchors, place_on_radio_grid};
+use phy::{Anchor, PhyRow, estimate_offset, extra_fields, find_anchors, place_on_radio_grid};
 
 /// One input Capture: its file name (basename only is written) and its text.
 #[derive(Debug, Clone, Copy)]
@@ -41,10 +44,36 @@ pub struct CaptureInput<'a> {
 /// Merge options
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MergeOptions {
-    /// Added to every UE timestamp, in milliseconds
-    pub ue_offset_ms: i64,
+    /// Added to every UE timestamp, in milliseconds; estimated from the PHY rows
+    /// when `None`
+    pub ue_offset_ms: Option<i64>,
     /// Added to every core timestamp, in milliseconds
     pub mme_offset_ms: i64,
+}
+
+/// Where a clock offset came from
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OffsetSource {
+    /// The Capture has no rows: there is nothing to align
+    #[default]
+    NotNeeded,
+    /// Given by the user
+    Manual,
+    /// Worked out from rows both Nodes logged
+    Estimated {
+        /// Rows whose time difference supports the offset
+        supporting_rows: usize,
+    },
+}
+
+impl fmt::Display for OffsetSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OffsetSource::NotNeeded => write!(f, "no rows"),
+            OffsetSource::Manual => write!(f, "manual"),
+            OffsetSource::Estimated { supporting_rows } => write!(f, "estimated from {supporting_rows} rows"),
+        }
+    }
 }
 
 /// What the merge did, printed on stderr by the CLI
@@ -58,6 +87,8 @@ pub struct MergeReport {
     pub mme_rows: usize,
     /// UE offset applied, in milliseconds
     pub ue_offset_ms: i64,
+    /// Where the UE offset came from
+    pub ue_offset: OffsetSource,
     /// Core offset applied, in milliseconds
     pub mme_offset_ms: i64,
     /// UE↔gNB Anchors per channel, by channel name
@@ -71,7 +102,11 @@ pub struct MergeReport {
 impl fmt::Display for MergeReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "rows: gnb={} ue={} mme={}", self.gnb_rows, self.ue_rows, self.mme_rows)?;
-        writeln!(f, "offsets: ue={} ms, mme={} ms", self.ue_offset_ms, self.mme_offset_ms)?;
+        writeln!(
+            f,
+            "offsets: ue={} ms ({}), mme={} ms",
+            self.ue_offset_ms, self.ue_offset, self.mme_offset_ms
+        )?;
         let anchors: Vec<String> = self
             .anchors_per_channel
             .iter()
@@ -113,6 +148,20 @@ pub enum MergeError {
         /// One-based line in the Capture
         line: usize,
     },
+    /// The UE and gNB Captures do not describe the same supported cell
+    DifferentCells {
+        /// What differs
+        reason: String,
+    },
+    /// Two Captures cannot be put on one timeline
+    NoClockOffset {
+        /// The two Nodes, such as `UE↔gNB`
+        link: &'static str,
+        /// What the estimate found
+        reason: String,
+        /// Option that sets the offset by hand
+        option: &'static str,
+    },
 }
 
 impl fmt::Display for MergeError {
@@ -120,6 +169,10 @@ impl fmt::Display for MergeError {
         match self {
             MergeError::UnreadableLine { node, line } => {
                 write!(f, "{node} capture, line {line}: not part of a timestamped log row")
+            }
+            MergeError::DifferentCells { reason } => write!(f, "UE and gNB captures do not match: {reason}"),
+            MergeError::NoClockOffset { link, reason, option } => {
+                write!(f, "{link}: no reliable clock offset ({reason}); set it with {option}")
             }
         }
     }
@@ -217,8 +270,31 @@ pub fn merge(
         mme.text.lines().collect(),
     ];
     let [gnb_lines, ue_lines, mme_lines] = &captures;
+    cell::check_same_cell(ue_lines, gnb_lines)?;
     let gnb_rows = read_rows(Node::Gnb, gnb_lines, 0)?;
-    let ue_rows = read_rows(Node::Ue, ue_lines, options.ue_offset_ms)?;
+    let mut ue_rows = read_rows(Node::Ue, ue_lines, 0)?;
+    let (ue_offset_ms, ue_offset) = match options.ue_offset_ms {
+        Some(offset_ms) => (offset_ms, OffsetSource::Manual),
+        None if ue_rows.is_empty() => (0, OffsetSource::NotNeeded),
+        None => {
+            let estimate = estimate_offset((&gnb_rows, gnb_lines), (&ue_rows, ue_lines)).map_err(|reason| {
+                MergeError::NoClockOffset {
+                    link: "UE↔gNB",
+                    reason,
+                    option: "--ue-offset-ms",
+                }
+            })?;
+            (
+                estimate.offset_ms,
+                OffsetSource::Estimated {
+                    supporting_rows: estimate.supporting_rows,
+                },
+            )
+        }
+    };
+    for row in &mut ue_rows {
+        row.corrected_ms += ue_offset_ms;
+    }
     let mme_rows = read_rows(Node::Mme, mme_lines, options.mme_offset_ms)?;
 
     let (gnb_phy, ue_phy) = place_on_radio_grid((&gnb_rows, gnb_lines), (&ue_rows, ue_lines));
@@ -246,7 +322,7 @@ pub fn merge(
         "ue": basename(ue.name),
         "gnb": basename(gnb.name),
         "mme": basename(mme.name),
-        "ue_offset_ms": options.ue_offset_ms,
+        "ue_offset_ms": ue_offset_ms,
         "mme_offset_ms": options.mme_offset_ms,
     });
     let mut text = format!("{MARKER}\n# Tramex-Inputs: {inputs}\n");
@@ -279,7 +355,8 @@ pub fn merge(
         ue_rows: ue_rows.len(),
         gnb_rows: gnb_rows.len(),
         mme_rows: mme_rows.len(),
-        ue_offset_ms: options.ue_offset_ms,
+        ue_offset_ms,
+        ue_offset,
         mme_offset_ms: options.mme_offset_ms,
         crossing_anchors: anchors.crossing(),
         anchors_per_channel: anchors.per_channel,

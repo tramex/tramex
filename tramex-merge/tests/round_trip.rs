@@ -70,7 +70,14 @@ fn links_in_merged(data: &Data, node: SourceLog) -> Links {
 
 #[test]
 fn each_node_keeps_the_associations_of_its_own_capture() {
-    let gnb = fixture("gnb_phy_associations.log");
+    // The two fixtures come from different setups (another cell). Their rows
+    // never form Anchors; drop the gNB cell header so the cell check lets them
+    // through and only the per-Node association is tested.
+    let gnb: String = fixture("gnb_phy_associations.log")
+        .lines()
+        .filter(|line| !line.starts_with("# Cell"))
+        .map(|line| format!("{line}\n"))
+        .collect();
     let ue = fixture("ue_phy_associations.log");
     let merged = merge(
         CaptureInput {
@@ -87,7 +94,7 @@ fn each_node_keeps_the_associations_of_its_own_capture() {
         },
         // The two fixtures were recorded at different times: overlap them.
         &MergeOptions {
-            ue_offset_ms: 9_954_551,
+            ue_offset_ms: Some(9_954_551),
             mme_offset_ms: 0,
         },
     )
@@ -141,7 +148,10 @@ fn a_merged_row_carries_the_rows_of_both_nodes() {
             name: "mme.log",
             text: "",
         },
-        &MergeOptions::default(),
+        &MergeOptions {
+            ue_offset_ms: Some(0),
+            mme_offset_ms: 0,
+        },
     )
     .expect("merge succeeds");
     let mut data = load(&merged.text);

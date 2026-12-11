@@ -47,7 +47,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--mme" => mme = Some(PathBuf::from(value()?)),
             "--output" => output = Some(PathBuf::from(value()?)),
             "--ue-offset-ms" => {
-                options.ue_offset_ms = value()?.parse().map_err(|_| "--ue-offset-ms needs an integer")?;
+                options.ue_offset_ms = Some(value()?.parse().map_err(|_| "--ue-offset-ms needs an integer")?);
             }
             "--mme-offset-ms" => {
                 options.mme_offset_ms = value()?.parse().map_err(|_| "--mme-offset-ms needs an integer")?;

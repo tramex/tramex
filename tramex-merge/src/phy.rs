@@ -13,12 +13,59 @@ const SFN_CYCLE: i64 = 1024;
 /// Largest corrected-time gap between the two rows of an Anchor, in milliseconds
 const ANCHOR_WINDOW_MS: i64 = 10;
 
-/// Channels whose rows can be Anchors in this version
-const ANCHOR_CHANNELS: [&str; 2] = ["PDSCH", "PUSCH"];
+/// Most identity fields of any channel
+const MAX_IDENTITY_FIELDS: usize = 5;
 
-/// Header fields that identify a PDSCH/PUSCH transmission (CRC, ACK, power and
-/// code rate are observations, not identity)
-const IDENTITY_FIELDS: [&str; 5] = ["prb", "symb", "harq", "rv_idx", "tb_len"];
+/// How the rows of one channel are matched across Nodes
+struct ChannelKeys {
+    /// Channel name, such as `PDSCH`
+    channel: &'static str,
+    /// Header fields that identify a transmission and are logged by both Nodes.
+    /// CRC, ACK, power and code rate are observations, not identity.
+    identity: &'static [&'static str],
+    /// Identity fields that only some Nodes log: compared when both rows have them
+    when_logged: &'static [&'static str],
+    /// Whether the transmission is addressed to an RNTI (PRACH is not)
+    has_rnti: bool,
+}
+
+/// Channels whose rows can be Anchors
+const ANCHOR_CHANNELS: [ChannelKeys; 5] = [
+    ChannelKeys {
+        channel: "PDSCH",
+        identity: &["prb", "symb", "harq", "rv_idx", "tb_len"],
+        when_logged: &[],
+        has_rnti: true,
+    },
+    ChannelKeys {
+        channel: "PUSCH",
+        identity: &["prb", "symb", "harq", "rv_idx", "tb_len"],
+        when_logged: &[],
+        has_rnti: true,
+    },
+    ChannelKeys {
+        channel: "PDCCH",
+        identity: &["ss_id", "cce_index", "al", "dci"],
+        when_logged: &[],
+        has_rnti: true,
+    },
+    ChannelKeys {
+        channel: "PUCCH",
+        identity: &["format", "prb", "symb"],
+        when_logged: &["prb2", "cs", "occ"],
+        has_rnti: true,
+    },
+    ChannelKeys {
+        channel: "PRACH",
+        identity: &["sequence_index", "prb", "symb"],
+        when_logged: &[],
+        has_rnti: false,
+    },
+];
+
+/// RNTIs shared by every UE (SI-RNTI, P-RNTI): their rows are broadcast, never
+/// one transmission to one UE
+const BROADCAST_RNTIS: [u32; 2] = [0xffff, 0xfffe];
 
 /// The parts of a `[PHY]` header line that matter for matching
 #[derive(Debug, Clone)]
@@ -87,39 +134,61 @@ impl FrameReference {
     }
 }
 
-/// What identifies one PDSCH/PUSCH transmission on both sides of the radio link
+/// What identifies one transmission on both sides of the radio link
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Signature<'a> {
     /// `DL` or `UL`
     direction: &'a str,
-    /// `PDSCH` or `PUSCH`
+    /// Channel name
     channel: &'a str,
-    /// RNTI
-    rnti: u32,
+    /// RNTI, for channels addressed to one
+    rnti: Option<u32>,
     /// SFN epoch
     hfn: i64,
     /// System frame number
     frame: u16,
     /// Slot
     slot: u8,
-    /// Values of [`IDENTITY_FIELDS`]
-    identity: [Option<&'a str>; IDENTITY_FIELDS.len()],
+    /// Values of the channel's identity fields
+    identity: [Option<&'a str>; MAX_IDENTITY_FIELDS],
 }
 
 impl<'a> Signature<'a> {
     /// Signature of a row that can be an Anchor
     fn of(phy: &PhyHeader<'a>, hfn: i64) -> Option<Self> {
-        if !ANCHOR_CHANNELS.contains(&phy.channel) {
-            return None;
+        let keys = ChannelKeys::of(phy)?;
+        let rnti = if keys.has_rnti {
+            Some(phy.rnti.filter(|rnti| !BROADCAST_RNTIS.contains(rnti))?)
+        } else {
+            None
+        };
+        let mut identity = [None; MAX_IDENTITY_FIELDS];
+        for (value, key) in identity.iter_mut().zip(keys.identity) {
+            *value = phy.field(key);
         }
         Some(Self {
             direction: phy.direction,
             channel: phy.channel,
-            rnti: phy.rnti?,
+            rnti,
             hfn,
             frame: phy.frame,
             slot: phy.slot,
-            identity: IDENTITY_FIELDS.map(|key| phy.field(key)),
+            identity,
+        })
+    }
+}
+
+impl ChannelKeys {
+    /// Matching rules for the channel of this row, if it can be an Anchor
+    fn of(phy: &PhyHeader<'_>) -> Option<&'static Self> {
+        ANCHOR_CHANNELS.iter().find(|keys| keys.channel == phy.channel)
+    }
+
+    /// Whether the fields only some Nodes log agree wherever both rows log them
+    fn agree_when_logged(&self, one: &PhyHeader<'_>, other: &PhyHeader<'_>) -> bool {
+        self.when_logged.iter().all(|key| match (one.field(key), other.field(key)) {
+            (Some(one), Some(other)) => one == other,
+            _ => true,
         })
     }
 }
@@ -178,6 +247,114 @@ pub(crate) fn place_on_radio_grid<'a>(
     (resolve(gnb.0, gnb_headers, reference), resolve(ue.0, ue_headers, reference))
 }
 
+/// Widest spread of the residuals that support a clock offset, in milliseconds
+const OFFSET_CLUSTER_MS: i64 = 10;
+
+/// Fewest distinct slots the residuals supporting an offset must cover
+const OFFSET_MIN_SLOTS: usize = 3;
+
+/// A UE↔gNB clock offset worked out from the PHY rows
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OffsetEstimate {
+    /// Milliseconds to add to UE timestamps
+    pub(crate) offset_ms: i64,
+    /// Rows whose gNB-minus-UE time supports the offset
+    pub(crate) supporting_rows: usize,
+}
+
+/// Estimate the offset to add to the UE clock to match the gNB clock.
+///
+/// Candidates are PHY rows whose signature, without the SFN epoch, is unique on
+/// both sides; each gives one gNB-minus-UE residual. The offset is accepted only
+/// if one cluster of residuals at most [`OFFSET_CLUSTER_MS`] wide holds most
+/// candidates, covers [`OFFSET_MIN_SLOTS`] distinct slots, and no other cluster
+/// is half its size. The UE logs DL rows after and UL rows before the gNB, so
+/// the offset is the midpoint of the DL and UL medians within the cluster.
+///
+/// # Errors
+///
+/// Says why no offset can be trusted.
+pub(crate) fn estimate_offset(gnb: (&[Row], &[&str]), ue: (&[Row], &[&str])) -> Result<OffsetEstimate, String> {
+    /// Rows of one Capture by signature without epoch, with their time
+    fn buckets<'a>((rows, lines): (&[Row], &[&'a str])) -> HashMap<Signature<'a>, Vec<i64>> {
+        let mut buckets: HashMap<Signature<'a>, Vec<i64>> = HashMap::new();
+        for row in rows {
+            if let Some(header) = PhyHeader::parse(lines[row.lines.start])
+                && let Some(signature) = Signature::of(&header, 0)
+            {
+                buckets.entry(signature).or_default().push(row.corrected_ms);
+            }
+        }
+        buckets
+    }
+    let ue_buckets = buckets(ue);
+    // (residual, direction, frame, slot) of every candidate
+    let mut candidates: Vec<(i64, &str, u16, u8)> = buckets(gnb)
+        .into_iter()
+        .filter_map(
+            |(signature, gnb_times)| match (&gnb_times[..], ue_buckets.get(&signature).map(Vec::as_slice)) {
+                (&[gnb_ms], Some(&[ue_ms])) => Some((gnb_ms - ue_ms, signature.direction, signature.frame, signature.slot)),
+                _ => None,
+            },
+        )
+        .collect();
+    candidates.sort_unstable();
+    if candidates.is_empty() {
+        return Err("no PHY row is unique on both sides".to_string());
+    }
+    // Widest-populated window of OFFSET_CLUSTER_MS, then the best one outside it
+    let best_window = |skip: &dyn Fn(i64) -> bool| -> (usize, usize) {
+        let mut best = (0, 0);
+        let mut start = 0;
+        for end in 0..candidates.len() {
+            while candidates[end].0 - candidates[start].0 > OFFSET_CLUSTER_MS {
+                start += 1;
+            }
+            let count = candidates[start..=end].iter().filter(|candidate| !skip(candidate.0)).count();
+            if count > best.1 - best.0 {
+                best = (start, start + count);
+            }
+        }
+        best
+    };
+    let (start, end) = best_window(&|_| false);
+    let cluster = &candidates[start..end];
+    let (low, high) = (cluster[0].0, cluster[cluster.len() - 1].0);
+    let (other_start, other_end) = best_window(&|residual| (low..=high).contains(&residual));
+    let mut slots: Vec<(u16, u8)> = cluster.iter().map(|(_, _, frame, slot)| (*frame, *slot)).collect();
+    slots.sort_unstable();
+    slots.dedup();
+    let summary = format!(
+        "{} of {} unique PHY rows agree, over {} slots",
+        cluster.len(),
+        candidates.len(),
+        slots.len()
+    );
+    if slots.len() < OFFSET_MIN_SLOTS
+        || cluster.len() * 2 <= candidates.len()
+        || (other_end - other_start) * 2 >= cluster.len()
+    {
+        return Err(summary);
+    }
+    let median = |direction: &str| {
+        let residuals: Vec<i64> = cluster
+            .iter()
+            .filter(|candidate| candidate.1 == direction)
+            .map(|candidate| candidate.0)
+            .collect();
+        (!residuals.is_empty()).then(|| residuals[residuals.len() / 2])
+    };
+    let offset_ms = match (median("DL"), median("UL")) {
+        (Some(dl), Some(ul)) => (dl + ul).div_euclid(2),
+        (Some(one), None) | (None, Some(one)) => one,
+        (None, None) => unreachable!("every candidate is DL or UL"),
+    };
+    Ok(OffsetEstimate {
+        offset_ms,
+        supporting_rows: cluster.len(),
+    })
+}
+
 /// One Anchor: a gNB row and a UE row that record the same transmission
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Anchor {
@@ -224,8 +401,12 @@ pub(crate) fn find_anchors(gnb: &[Option<PhyRow<'_>>], ue: &[Option<PhyRow<'_>>]
             anchors.ambiguous_rows += gnb_rows.len() + ue_rows.len();
             continue;
         };
-        let corrected_ms = |rows: &[Option<PhyRow<'_>>], idx: usize| rows[idx].as_ref().map_or(0, |phy| phy.corrected_ms);
-        if (corrected_ms(gnb, gnb_idx) - corrected_ms(ue, ue_idx)).abs() <= ANCHOR_WINDOW_MS {
+        let (Some(gnb_phy), Some(ue_phy)) = (&gnb[gnb_idx], &ue[ue_idx]) else {
+            continue;
+        };
+        let agree =
+            ChannelKeys::of(&gnb_phy.header).is_some_and(|keys| keys.agree_when_logged(&gnb_phy.header, &ue_phy.header));
+        if agree && (gnb_phy.corrected_ms - ue_phy.corrected_ms).abs() <= ANCHOR_WINDOW_MS {
             anchors.pairs.push(Anchor {
                 gnb: gnb_idx,
                 ue: ue_idx,

@@ -1,4 +1,10 @@
-use tramex_merge::{CaptureInput, MergeOptions, merge};
+use tramex_merge::{CaptureInput, MergeError, MergeOptions, OffsetSource, merge};
+
+/// Clocks already aligned: these tests have too few PHY rows to estimate an offset
+const ALIGNED: MergeOptions = MergeOptions {
+    ue_offset_ms: Some(0),
+    mme_offset_ms: 0,
+};
 
 fn capture<'a>(name: &'a str, text: &'a str) -> CaptureInput<'a> {
     CaptureInput { name, text }
@@ -31,7 +37,7 @@ fn rows_are_prefixed_and_interleaved_around_the_gnb_order() {
         capture("ue.log", ue),
         capture("gnb.log", gnb),
         capture("mme.log", mme),
-        &MergeOptions::default(),
+        &ALIGNED,
     )
     .expect("merge succeeds");
 
@@ -71,7 +77,7 @@ fn gnb_capture_order_wins_over_its_own_timestamps() {
     // Another RNTI: not the same transmission.
     let ue = "10:00:00.015 [PHY] DL 0001 00 4601   10.0 PDSCH: c\n";
     assert_eq!(
-        merge_texts(ue, gnb, "", MergeOptions::default()),
+        merge_texts(ue, gnb, "", ALIGNED),
         vec![
             "UE line=1 hfn=0 | 10:00:00.015 [PHY] DL 0001 00 4601   10.0 PDSCH: c",
             "GNB line=1 hfn=0 | 10:00:00.020 [PHY] DL 0001 01 019f   10.0 PDSCH: a",
@@ -88,7 +94,7 @@ fn ue_capture_order_is_kept_when_its_timestamps_step_back() {
 10:00:00.010 [MAC] DL 0001 00 019f  second
 ";
     assert_eq!(
-        merge_texts(ue, gnb, "", MergeOptions::default()),
+        merge_texts(ue, gnb, "", ALIGNED),
         vec![
             "GNB line=1 | 10:00:00.012 [MAC] DL 0001 01 019f  g",
             "UE line=1 hfn=0 | 10:00:00.020 [PHY] DL 0001 00 019f   10.0 PDSCH: first",
@@ -108,7 +114,7 @@ fn midnight_rollover_keeps_rows_after_midnight_last() {
 00:00:00.005 [MAC] DL 0001 00 019f  ue after
 ";
     assert_eq!(
-        merge_texts(ue, gnb, "", MergeOptions::default()),
+        merge_texts(ue, gnb, "", ALIGNED),
         vec![
             "GNB line=1 | 23:59:59.990 [MAC] DL 0001 01 019f  before",
             "UE line=1 | 23:59:59.995 [MAC] DL 0001 00 019f  ue before",
@@ -127,7 +133,7 @@ fn manual_offsets_shift_ue_and_core_rows() {
     let ue = "10:00:00.000 [MAC] DL 0001 00 019f  u\n";
     let mme = "10:00:00.050 [NAS] FROM 1a  m\n";
     let options = MergeOptions {
-        ue_offset_ms: 20,
+        ue_offset_ms: Some(20),
         mme_offset_ms: -45,
     };
     assert_eq!(
@@ -145,7 +151,7 @@ fn manual_offsets_shift_ue_and_core_rows() {
 fn crlf_input_is_copied_with_lf_line_endings() {
     let gnb = "10:00:00.010 [NGAP] TO 1a 127.0.1.1:38412 Downlink NAS transport | odd\r\n  {\r\n\t  value 1 | 2\r\n  }\r\n";
     assert_eq!(
-        merge_texts("", gnb, "", MergeOptions::default()),
+        merge_texts("", gnb, "", ALIGNED),
         vec![
             "GNB line=1 | 10:00:00.010 [NGAP] TO 1a 127.0.1.1:38412 Downlink NAS transport | odd",
             "  {",
@@ -171,7 +177,7 @@ fn header_keeps_input_names_offsets_and_gnb_radio_comments_only() {
         capture("/home/me/enb-export.log", gnb),
         capture("mme-export.log", ""),
         &MergeOptions {
-            ue_offset_ms: -1,
+            ue_offset_ms: Some(-1),
             mme_offset_ms: 0,
         },
     )
@@ -196,7 +202,7 @@ fn lines_outside_a_timestamped_row_are_rejected() {
             capture("ue.log", ""),
             capture("gnb.log", gnb),
             capture("mme.log", ""),
-            &MergeOptions::default(),
+            &ALIGNED,
         )
         .expect_err("merge fails")
         .to_string()
@@ -221,7 +227,7 @@ fn unindented_body_lines_stay_in_their_block() {
 10:00:00.020 [MAC] UL 0001 00 LCID:4 len=3
 ";
     assert_eq!(
-        merge_texts(ue, "", "", MergeOptions::default()),
+        merge_texts(ue, "", "", ALIGNED),
         vec![
             "UE line=1 | 10:00:00.010 [PROD] -  1 IP-SIM: CBR_SEND dst=192.168.3.1:3000",
             "{",
@@ -242,7 +248,7 @@ fn phy_rows_seen_by_both_nodes_become_merged_rows() {
     let gnb = format!("{GNB_PDSCH}\n{GNB_PUSCH}\n");
     let ue = format!("{UE_PDSCH}\n\tue detail\n10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30\n{UE_PUSCH}\n");
     assert_eq!(
-        merge_texts(&ue, &gnb, "", MergeOptions::default()),
+        merge_texts(&ue, &gnb, "", ALIGNED),
         vec![
             format!("GNB line=1 ue_line=1 hfn=0 ue_cr=0.82 ue_crc=OK ue_snr=32.5 ue_epre=-85.7 | {GNB_PDSCH}"),
             "UE line=3 | 10:34:51.346 [MAC] DL 0001 00 479f  LCID:1 len=30".to_string(),
@@ -268,7 +274,7 @@ fn two_allocations_in_one_slot_each_find_their_own_counterpart() {
         pdsch("10:00:00.002", "0001 00", "479f", "100.1", "5:2"),
         pdsch("10:00:00.002", "0001 00", "479f", "100.1", "0:2")
     );
-    let rows = merge_texts(&ue, &gnb, "", MergeOptions::default());
+    let rows = merge_texts(&ue, &gnb, "", ALIGNED);
     assert_eq!(rows.len(), 2);
     assert!(rows[0].starts_with("GNB line=1 ue_line=2 hfn=0 | "), "{}", rows[0]);
     assert!(rows[1].starts_with("GNB line=2 ue_line=1 hfn=0 | "), "{}", rows[1]);
@@ -283,7 +289,7 @@ fn a_signature_seen_twice_on_one_side_is_left_unmerged() {
         capture("ue.log", &ue),
         capture("gnb.log", &gnb),
         capture("mme.log", ""),
-        &MergeOptions::default(),
+        &ALIGNED,
     )
     .expect("merge succeeds");
     assert!(body(&out.text).iter().all(|row| !row.contains("ue_line=")));
@@ -301,7 +307,7 @@ fn the_same_sfn_one_epoch_later_is_another_transmission() {
         pdsch("10:00:10.240", "019f 01", "479f", "100.1", "0:2")
     );
     let ue = format!("{}\n", pdsch("10:00:10.243", "0001 00", "479f", "100.1", "0:2"));
-    let rows = merge_texts(&ue, &gnb, "", MergeOptions::default());
+    let rows = merge_texts(&ue, &gnb, "", ALIGNED);
     assert_eq!(rows.len(), 2);
     assert!(rows[0].starts_with("GNB line=1 hfn=0 | "), "{}", rows[0]);
     assert!(rows[1].starts_with("GNB line=2 ue_line=1 hfn=1 | "), "{}", rows[1]);
@@ -311,7 +317,7 @@ fn the_same_sfn_one_epoch_later_is_another_transmission() {
 fn rows_further_apart_than_the_window_are_not_anchors() {
     let gnb = format!("{}\n", pdsch("10:00:00.000", "019f 01", "479f", "100.1", "0:2"));
     let ue = format!("{}\n", pdsch("10:00:00.030", "0001 00", "479f", "100.1", "0:2"));
-    let rows = merge_texts(&ue, &gnb, "", MergeOptions::default());
+    let rows = merge_texts(&ue, &gnb, "", ALIGNED);
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|row| !row.contains("ue_line=")));
 }
@@ -334,7 +340,7 @@ fn when_anchors_cross_the_gnb_order_wins_and_ue_runs_follow_their_anchor() {
         capture("ue.log", &ue),
         capture("gnb.log", &gnb),
         capture("mme.log", ""),
-        &MergeOptions::default(),
+        &ALIGNED,
     )
     .expect("merge succeeds");
     let prefixes: Vec<&str> = body(&out.text)
@@ -363,7 +369,7 @@ fn core_rows_are_placed_by_time_whatever_the_ue_anchors() {
     );
     let ue = format!("{}\n", pdsch("10:00:00.002", "0001 00", "479f", "100.1", "0:2"));
     let mme = "09:59:59.000 [NAS] FROM 1a  early\n10:00:00.020 [NGAP] TO 1a  middle\n";
-    let prefixes: Vec<String> = merge_texts(&ue, &gnb, mme, MergeOptions::default())
+    let prefixes: Vec<String> = merge_texts(&ue, &gnb, mme, ALIGNED)
         .iter()
         .map(|row| row.split(" | ").next().unwrap_or_default().to_string())
         .collect();
@@ -371,4 +377,246 @@ fn core_rows_are_placed_by_time_whatever_the_ue_anchors() {
         prefixes,
         vec!["MME line=1", "GNB line=1 ue_line=1 hfn=0", "MME line=2", "GNB line=2"]
     );
+}
+
+/// Prefixes of the merged rows (before ` | `)
+fn prefixes(ue: &str, gnb: &str) -> Vec<String> {
+    merge_texts(ue, gnb, "", ALIGNED)
+        .iter()
+        .map(|row| row.split(" | ").next().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn pdcch_pucch_and_prach_seen_by_both_nodes_become_merged_rows() {
+    // Real rows from the reference exports, the UE side logged a few ms apart.
+    let gnb = "\
+10:34:51.035 [PHY] UL    - 01    -  176.19 PRACH: sequence_index=6 ta=5 prb=0:12 symb=2:12 snr=21.4 p=-68.9
+10:34:51.305 [PHY] DL 019f 01 479f   204.5 PDCCH: ss_id=2 cce_index=14 al=2 dci=0_1 k2=4
+10:34:51.315 [PHY] UL 019f 01 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11 snr=29.5 epre=-90.3
+";
+    let ue = "\
+10:34:51.033 [PHY] UL 0001 00    -  176.19 PRACH: sequence_index=6 prb=0:12 symb=2:12 epre=0.0
+10:34:51.303 [PHY] DL 0001 00 479f   204.5 PDCCH: ss_id=2 cce_index=14 al=2 dci=0_1 k2=4
+10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=10
+";
+    let out = merge(
+        capture("ue.log", ue),
+        capture("gnb.log", gnb),
+        capture("mme.log", ""),
+        &ALIGNED,
+    )
+    .expect("merge succeeds");
+    let prefixes: Vec<&str> = body(&out.text)
+        .iter()
+        .map(|row| row.split(" | ").next().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        prefixes,
+        vec![
+            "GNB line=1 ue_line=1 hfn=0 ue_epre=0.0",
+            "GNB line=2 ue_line=2 hfn=0",
+            "GNB line=3 ue_line=3 hfn=0 ue_ack=10",
+        ]
+    );
+    assert_eq!(
+        out.report.anchors_per_channel,
+        vec![("PDCCH".to_string(), 1), ("PRACH".to_string(), 1), ("PUCCH".to_string(), 1)]
+    );
+}
+
+#[test]
+fn a_pucch_with_another_cyclic_shift_is_another_transmission() {
+    let gnb = "10:34:51.315 [PHY] UL 019f 01 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11\n";
+    let ue = "10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=5 occ=0 ack=11\n";
+    assert_eq!(prefixes(ue, gnb), vec!["UE line=1 hfn=0", "GNB line=1 hfn=0"]);
+}
+
+#[test]
+fn a_pucch_hopping_field_logged_by_one_node_only_does_not_prevent_the_match() {
+    let gnb = "10:34:51.315 [PHY] UL 019f 01 479f  204.19 PUCCH: format=1 prb=0 symb=0:14 cs=0 occ=0 ack=1\n";
+    let ue = "10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=1 prb=0 prb2=105 symb=0:14 cs=0 occ=0 ack=1\n";
+    assert_eq!(prefixes(ue, gnb), vec!["GNB line=1 ue_line=1 hfn=0 ue_prb2=105"]);
+}
+
+#[test]
+fn repeated_pucch_and_pdcch_signatures_are_left_unmerged() {
+    let pdcch = "10:34:51.305 [PHY] DL 019f 01 479f   204.5 PDCCH: ss_id=2 cce_index=2 al=2 dci=1_1";
+    let pucch = "10:34:51.315 [PHY] UL 019f 01 479f  204.19 PUCCH: format=3 prb=104 symb=0:14 ack=111";
+    let gnb = format!("{pdcch}\n{pdcch}\n{pucch}\n");
+    let ue = "\
+10:34:51.303 [PHY] DL 0001 00 479f   204.5 PDCCH: ss_id=2 cce_index=2 al=2 dci=1_1
+10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=3 prb=104 symb=0:14 ack=111
+10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=3 prb=104 symb=0:14 ack=111
+";
+    let out = merge(
+        capture("ue.log", ue),
+        capture("gnb.log", &gnb),
+        capture("mme.log", ""),
+        &ALIGNED,
+    )
+    .expect("merge succeeds");
+    assert!(body(&out.text).iter().all(|row| !row.contains("ue_line=")));
+    assert_eq!(out.report.ambiguous_rows, 6);
+}
+
+#[test]
+fn broadcast_rows_are_never_merged() {
+    let gnb = "10:34:51.025 [PHY] DL 019f 01 ffff   176.0 PDCCH: ss_id=0 cce_index=0 al=4 dci=1_0\n";
+    let ue = "10:34:51.025 [PHY] DL 0001 00 ffff   176.0 PDCCH: ss_id=0 cce_index=0 al=4 dci=1_0\n";
+    assert_eq!(prefixes(ue, gnb), vec!["GNB line=1 hfn=0", "UE line=1 hfn=0"]);
+}
+
+/// One gNB and one UE row of the same PDSCH or PUSCH in slot `frame.1`, the UE
+/// clock `skew_ms` behind and the UE logging DL 3 ms later and UL 3 ms earlier
+fn same_transmission(gnb_ms: i64, skew_ms: i64, frame: u16, direction: &str) -> (String, String) {
+    let time = |ms: i64| {
+        let ms = ms.rem_euclid(86_400_000);
+        format!(
+            "{:02}:{:02}:{:02}.{:03}",
+            ms / 3_600_000,
+            ms / 60_000 % 60,
+            ms / 1000 % 60,
+            ms % 1000
+        )
+    };
+    let (channel, ue_delay) = if direction == "DL" { ("PDSCH", 3) } else { ("PUSCH", -3) };
+    let row = |node_ids: &str, ms: i64| {
+        format!(
+            "{} [PHY] {direction} {node_ids} 479f {frame:>5}.1 {channel}: harq=1 prb=0:2 symb=1:13 CW0: tb_len=100 rv_idx=0",
+            time(ms)
+        )
+    };
+    (row("019f 01", gnb_ms), row("0001 00", gnb_ms - skew_ms + ue_delay))
+}
+
+/// gNB and UE Captures of transmissions in `frames`, alternating DL and UL
+fn skewed_captures(skew_ms: i64, frames: &[u16]) -> (String, String) {
+    let (mut gnb, mut ue) = (String::new(), String::new());
+    for (idx, frame) in frames.iter().enumerate() {
+        let direction = if idx % 2 == 0 { "DL" } else { "UL" };
+        let (gnb_row, ue_row) = same_transmission(36_000_000 + i64::from(*frame) * 10, skew_ms, *frame, direction);
+        gnb.push_str(&gnb_row);
+        gnb.push('\n');
+        ue.push_str(&ue_row);
+        ue.push('\n');
+    }
+    (gnb, ue)
+}
+
+#[test]
+fn the_ue_clock_offset_is_estimated_from_unique_phy_rows() {
+    let (gnb, ue) = skewed_captures(9_954_551, &[100, 101, 102, 103]);
+    let options = MergeOptions::default();
+    let out = merge(
+        capture("ue.log", &ue),
+        capture("gnb.log", &gnb),
+        capture("mme.log", ""),
+        &options,
+    )
+    .expect("merge succeeds");
+    assert_eq!(out.report.ue_offset_ms, 9_954_551);
+    assert_eq!(out.report.ue_offset, OffsetSource::Estimated { supporting_rows: 4 });
+    assert!(
+        body(&out.text).iter().all(|row| row.contains("ue_line=")),
+        "{:#?}",
+        body(&out.text)
+    );
+}
+
+#[test]
+fn a_manual_offset_replaces_the_estimate() {
+    let (gnb, ue) = skewed_captures(9_954_551, &[100, 101, 102, 103]);
+    let options = MergeOptions {
+        ue_offset_ms: Some(9_954_555),
+        mme_offset_ms: 0,
+    };
+    let out = merge(
+        capture("ue.log", &ue),
+        capture("gnb.log", &gnb),
+        capture("mme.log", ""),
+        &options,
+    )
+    .expect("merge succeeds");
+    assert_eq!(out.report.ue_offset_ms, 9_954_555);
+    assert_eq!(out.report.ue_offset, OffsetSource::Manual);
+}
+
+#[test]
+fn without_an_estimate_or_a_manual_offset_the_merge_stops() {
+    // Two distinct slots are not enough to trust an offset.
+    let (gnb, ue) = skewed_captures(9_954_551, &[100, 101]);
+    let err = merge(
+        capture("ue.log", &ue),
+        capture("gnb.log", &gnb),
+        capture("mme.log", ""),
+        &MergeOptions::default(),
+    )
+    .expect_err("no reliable offset");
+    assert!(matches!(err, MergeError::NoClockOffset { .. }), "{err:?}");
+    assert!(err.to_string().contains("UE↔gNB"), "{err}");
+    assert!(err.to_string().contains("--ue-offset-ms"), "{err}");
+}
+
+#[test]
+fn an_empty_ue_capture_needs_no_offset() {
+    let (gnb, _) = skewed_captures(0, &[100]);
+    let out = merge(
+        capture("ue.log", ""),
+        capture("gnb.log", &gnb),
+        capture("mme.log", ""),
+        &MergeOptions::default(),
+    )
+    .expect("merge succeeds");
+    assert_eq!(out.report.ue_offset, OffsetSource::NotNeeded);
+}
+
+/// gNB cell header line of the reference export, with `pci` and `dl_mu` changed
+fn gnb_cell(pci: u16, dl_mu: u8) -> String {
+    format!(
+        "# Cell 0x01: nr_arfcn=632628 ul_nr_arfcn=632628 pci={pci} mode=TDD rat=nr n_rb_dl=106 n_rb_ul=106 dl_mu={dl_mu} ul_mu={dl_mu} ssb_mu=1\n"
+    )
+}
+
+/// UE metadata header line of the reference export, with `pci` and `dl_earfcn` changed
+fn ue_cell(pci: u16, arfcn: u32) -> String {
+    format!(
+        "# Metadata:{{\"model\":\"UE\",\"cells\":{{\"0\":{{\"type\":\"NR\",\"pci\":{pci},\"dl_earfcn\":{arfcn},\"mode\":\"TDD\",\"n_rb_dl\":106,\"rat\":\"nr\",\"dl_mu\":1,\"ul_mu\":1,\"is_nr\":true}}}}}}\n"
+    )
+}
+
+/// Merge one UE and one gNB MAC row under these cell headers
+fn merge_cells(ue_header: &str, gnb_header: &str) -> Result<(), MergeError> {
+    let gnb = format!("{gnb_header}10:00:00.000 [MAC] DL 019f 01 479f  g\n");
+    let ue = format!("{ue_header}10:00:00.001 [MAC] DL 0001 00 479f  u\n");
+    merge(
+        capture("ue.log", &ue),
+        capture("gnb.log", &gnb),
+        capture("mme.log", ""),
+        &ALIGNED,
+    )
+    .map(|_| ())
+}
+
+#[test]
+fn captures_of_the_same_cell_merge() {
+    assert_eq!(merge_cells(&ue_cell(500, 632_628), &gnb_cell(500, 1)), Ok(()));
+}
+
+#[test]
+fn captures_of_different_cells_are_not_merged() {
+    for (ue_header, gnb_header, mismatch) in [
+        (ue_cell(200, 632_628), gnb_cell(500, 1), "PCI"),
+        (ue_cell(500, 623_028), gnb_cell(500, 1), "ARFCN"),
+    ] {
+        let err = merge_cells(&ue_header, &gnb_header).expect_err("different cells");
+        assert!(matches!(err, MergeError::DifferentCells { .. }), "{err:?}");
+        assert!(err.to_string().contains(mismatch), "{err}");
+    }
+}
+
+#[test]
+fn numerologies_other_than_0_and_1_are_not_merged() {
+    let err = merge_cells("", &gnb_cell(500, 2)).expect_err("numerology 2");
+    assert!(err.to_string().contains("numerology"), "{err}");
 }
