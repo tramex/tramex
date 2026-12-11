@@ -11,7 +11,7 @@ use std::path::PathBuf;
 //use std::collections::HashMap;
 
 use super::file_index::FileIndex;
-use super::merged::{self, MergedRows};
+use super::merged::{self, MergedRow};
 use super::utils_file::{parse_block, parse_one_block};
 
 /// The default number of log processed by batch
@@ -49,7 +49,7 @@ pub struct File {
     pub current_log_index: usize,
 
     /// Rows of a merged log, read from their prefixes (`None` for ordinary logs)
-    merged: Option<Result<MergedRows, TramexError>>,
+    merged: Option<Result<Vec<MergedRow>, TramexError>>,
 }
 
 impl Default for File {
@@ -101,7 +101,7 @@ impl InterfaceTrait for File {
 
         infer_technology(&traces, data);
         data.events.append(&mut traces);
-        real_errors(err_processed)
+        errors_to_report(err_processed)
     }
 
     fn close(&mut self) -> Result<(), TramexError> {
@@ -143,7 +143,7 @@ fn infer_technology(traces: &[Trace], data: &mut Data) {
 /// # Errors
 ///
 /// Returns the remaining errors, if any
-fn real_errors(errors: Vec<TramexError>) -> Result<(), Vec<TramexError>> {
+fn errors_to_report(errors: Vec<TramexError>) -> Result<(), Vec<TramexError>> {
     let filtered: Vec<TramexError> = errors
         .into_iter()
         .filter(|tmx_err| {
@@ -185,20 +185,21 @@ impl File {
     /// # Errors
     ///
     /// Fails when the prefixes are invalid or a row cannot be parsed
-    fn read_merged(&mut self, rows: Result<MergedRows, TramexError>, data: &mut Data) -> Result<(), Vec<TramexError>> {
+    fn read_merged(&mut self, rows: Result<Vec<MergedRow>, TramexError>, data: &mut Data) -> Result<(), Vec<TramexError>> {
         self.full_read = true;
         let rows = rows.map_err(|err| vec![err])?;
         data.metadata = FileMetadata::parse_from_lines(&self.file_content);
-        let index = FileIndex::from_ranges(&self.file_content, &rows.ranges, true);
+        let ranges: Vec<_> = rows.iter().map(|row| row.lines.clone()).collect();
+        let index = FileIndex::from_ranges(&self.file_content, &ranges, true);
         self.current_log_index = index.total_count;
         self.index = Some(index);
 
-        let mut traces = Vec::with_capacity(rows.ranges.len());
+        let mut traces = Vec::with_capacity(rows.len());
         let mut errors = Vec::new();
-        for (range, context) in rows.ranges.into_iter().zip(rows.contexts) {
-            match parse_block(&self.file_content[range.clone()], range.start, true) {
+        for row in rows {
+            match parse_block(&self.file_content[row.lines.clone()], row.lines.start, true) {
                 Ok(mut trace) => {
-                    trace.merged = Some(Box::new(context));
+                    trace.merged = Some(Box::new(row.context));
                     traces.push(trace);
                 }
                 Err(err) => errors.push(err),
@@ -206,7 +207,7 @@ impl File {
         }
         infer_technology(&traces, data);
         data.events.append(&mut traces);
-        real_errors(errors)
+        errors_to_report(errors)
     }
 
     /// To update the number of log to read per batch

@@ -1,7 +1,5 @@
 //! utils functions for file interface
 
-use std::str::FromStr;
-
 use crate::errors::ErrorCode;
 use crate::interface::parser::{FileParser, parsing_error_to_tramex_error};
 use crate::tramex_error;
@@ -90,8 +88,7 @@ pub fn parse_block(lines_to_parse: &[String], header_idx: usize, keep_unknown_la
             }
 
             // Determine layer from [LAYER] tag
-            let tag = parts[1];
-            let res_layer = Layer::from_str(tag.trim_start_matches('[').trim_end_matches(']'));
+            let res_layer = Layer::from_tag(parts[1], keep_unknown_layers).ok_or(());
 
             // 4. Parse the trace
             match res_layer {
@@ -101,9 +98,6 @@ pub fn parse_block(lines_to_parse: &[String], header_idx: usize, keep_unknown_la
                 Ok(Layer::GTPU) => GTPUParser::parse(lines_to_parse),
                 Ok(Layer::PHY) => PHYParser::parse(lines_to_parse),
                 Ok(layer) => BasicParser::parse_with_layer(lines_to_parse, layer),
-                Err(()) if keep_unknown_layers && tag.len() > 2 && tag.starts_with('[') && tag.ends_with(']') => {
-                    BasicParser::parse_with_layer(lines_to_parse, Layer::Other(tag[1..tag.len() - 1].to_string()))
-                }
                 Err(()) => {
                     return Err(tramex_error!(
                         format!(

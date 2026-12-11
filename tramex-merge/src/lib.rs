@@ -4,11 +4,23 @@
 //! merged log. UE and core rows are interleaved by corrected timestamp, each
 //! in its own Capture order. Every row header gets a `NODE line=<n> | ` prefix
 //! and the original blocks are otherwise copied unchanged.
+#![deny(
+    missing_docs,
+    clippy::all,
+    clippy::missing_docs_in_private_items,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::cargo
+)]
+#![allow(clippy::multiple_crate_versions)]
 
 use std::fmt;
+use std::ops::Range;
 use std::path::Path;
 
 use tramex_tools::interface::interface_file::file_index::{block_ranges_by, starts_with_timestamp};
+use tramex_tools::interface::interface_file::merged::{MARKER, node_label};
+use tramex_tools::interface::types::SourceLog;
 
 /// One input Capture: its file name (basename only is written) and its text.
 #[derive(Debug, Clone, Copy)]
@@ -83,39 +95,40 @@ impl fmt::Display for MergeError {
 
 impl std::error::Error for MergeError {}
 
-/// First line of every merged log
-pub const MARKER: &str = "# TRAMEX-MERGED 1";
-
+/// One day, in milliseconds
 const DAY_MS: i64 = 86_400_000;
 
-/// The three Nodes, in tie-break order (GNB, UE, MME)
+/// The three Nodes; the order of the variants is the tie-break order (GNB, UE, MME)
+/// and their value indexes the Captures in [`merge`]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Node {
+    /// The gNB: its Capture is the Backbone
     Gnb,
+    /// The UE
     Ue,
+    /// The core
     Mme,
 }
 
 impl Node {
+    /// Prefix label of the Node, shared with the merged-log reader
     fn label(self) -> &'static str {
-        match self {
-            Node::Gnb => "GNB",
-            Node::Ue => "UE",
-            Node::Mme => "MME",
-        }
+        node_label(match self {
+            Node::Gnb => SourceLog::ENB,
+            Node::Ue => SourceLog::UE,
+            Node::Mme => SourceLog::MME,
+        })
     }
 }
 
 /// One block of a Capture, placed on the corrected timeline
 struct Row {
-    /// Corrected time, kept nondecreasing within its Capture
-    key: i64,
+    /// Corrected time in milliseconds, kept nondecreasing within its Capture
+    corrected_ms: i64,
+    /// Node whose Capture holds the block
     node: Node,
-    /// Zero-based index of the header line in its Capture
-    header: usize,
-    /// Index of the Capture's lines (0 = gNB, 1 = UE, 2 = MME)
-    capture: usize,
-    end: usize,
+    /// Zero-based line range of the block in its Capture (header first)
+    lines: Range<usize>,
 }
 
 /// Parse `HH:MM:SS.mmm` at the start of a header line, in milliseconds
@@ -139,11 +152,15 @@ fn header_time_ms(header: &str) -> Option<i64> {
 }
 
 /// Place every block of one Capture on the corrected timeline
-fn read_rows(node: Node, capture: usize, lines: &[&str], offset_ms: i64) -> Result<Vec<Row>, MergeError> {
+///
+/// # Errors
+///
+/// Fails on a line that is neither a comment nor part of a timestamped row
+fn read_rows(node: Node, lines: &[&str], offset_ms: i64) -> Result<Vec<Row>, MergeError> {
     let mut rows = Vec::new();
     let mut day_ms = 0;
     let mut previous_raw: Option<i64> = None;
-    let mut last_key = i64::MIN;
+    let mut last_ms = i64::MIN;
     let ranges = block_ranges_by(lines, starts_with_timestamp);
     let first_row = ranges.first().map_or(lines.len(), |range| range.start);
     if let Some(stray) = lines[..first_row]
@@ -166,18 +183,17 @@ fn read_rows(node: Node, capture: usize, lines: &[&str], offset_ms: i64) -> Resu
         }
         previous_raw = Some(raw);
         // Small backward steps are logging jitter: keep the Capture's own order.
-        last_key = last_key.max(raw + day_ms + offset_ms);
+        last_ms = last_ms.max(raw + day_ms + offset_ms);
         rows.push(Row {
-            key: last_key,
+            corrected_ms: last_ms,
             node,
-            header: range.start,
-            capture,
-            end: range.end,
+            lines: range,
         });
     }
     Ok(rows)
 }
 
+/// File name of a Capture without its folders
 fn basename(name: &str) -> &str {
     Path::new(name).file_name().and_then(|name| name.to_str()).unwrap_or(name)
 }
@@ -206,10 +222,10 @@ pub fn merge(
         mme.text.lines().collect(),
     ];
 
-    let mut rows = read_rows(Node::Gnb, 0, &captures[0], 0)?;
+    let mut rows = read_rows(Node::Gnb, &captures[Node::Gnb as usize], 0)?;
     let gnb_rows = rows.len();
-    let ue_rows = read_rows(Node::Ue, 1, &captures[1], options.ue_offset_ms)?;
-    let mme_rows = read_rows(Node::Mme, 2, &captures[2], options.mme_offset_ms)?;
+    let ue_rows = read_rows(Node::Ue, &captures[Node::Ue as usize], options.ue_offset_ms)?;
+    let mme_rows = read_rows(Node::Mme, &captures[Node::Mme as usize], options.mme_offset_ms)?;
     let report = MergeReport {
         ue_rows: ue_rows.len(),
         gnb_rows,
@@ -220,7 +236,7 @@ pub fn merge(
     rows.extend(ue_rows);
     rows.extend(mme_rows);
     // Keys are nondecreasing within each Capture, so this keeps every Capture order.
-    rows.sort_by_key(|row| (row.key, row.node, row.header));
+    rows.sort_by_key(|row| (row.corrected_ms, row.node, row.lines.start));
 
     let inputs = serde_json::json!({
         "ue": basename(ue.name),
@@ -237,14 +253,10 @@ pub fn merge(
         }
     }
     for row in &rows {
-        let lines = &captures[row.capture];
-        text.push_str(&format!(
-            "{} line={} | {}\n",
-            row.node.label(),
-            row.header + 1,
-            lines[row.header]
-        ));
-        for line in &lines[row.header + 1..row.end] {
+        let lines = &captures[row.node as usize];
+        let header = row.lines.start;
+        text.push_str(&format!("{} line={} | {}\n", row.node.label(), header + 1, lines[header]));
+        for line in &lines[header + 1..row.lines.end] {
             text.push_str(line);
             text.push('\n');
         }

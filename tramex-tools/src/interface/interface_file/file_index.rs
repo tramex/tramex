@@ -142,14 +142,7 @@ impl FileIndex {
         let timestamp = super::super::parser::time_to_milliseconds(&time);
 
         // Parse layer (strip brackets)
-        let layer_clean = layer_str.trim_start_matches('[').trim_end_matches(']');
-        let layer = match Layer::from_str(layer_clean) {
-            Ok(layer) => layer,
-            Err(()) if keep_unknown_layers && layer_str.starts_with('[') && layer_str.ends_with(']') => {
-                Layer::Other(layer_clean.to_string())
-            }
-            Err(()) => return None,
-        };
+        let layer = Layer::from_tag(layer_str, keep_unknown_layers)?;
 
         Some(LogMetadata {
             start_line,

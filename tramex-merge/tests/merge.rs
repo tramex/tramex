@@ -141,7 +141,7 @@ fn manual_offsets_shift_ue_and_core_rows() {
 }
 
 #[test]
-fn blocks_are_copied_unchanged_from_crlf_input() {
+fn crlf_input_is_copied_with_lf_line_endings() {
     let gnb = "10:00:00.010 [NGAP] TO 1a 127.0.1.1:38412 Downlink NAS transport | odd\r\n  {\r\n\t  value 1 | 2\r\n  }\r\n";
     assert_eq!(
         merge_texts("", gnb, "", MergeOptions::default()),

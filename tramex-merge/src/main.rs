@@ -1,4 +1,10 @@
 //! `tramex-merge` command line: read three Captures, write one merged log.
+#![deny(
+    missing_docs,
+    clippy::all,
+    clippy::missing_docs_in_private_items,
+    clippy::missing_errors_doc
+)]
 
 use std::fs;
 use std::io::Write;
@@ -7,17 +13,29 @@ use std::process::ExitCode;
 
 use tramex_merge::{CaptureInput, MergeOptions, merge};
 
+/// Usage line printed on argument errors
 const USAGE: &str = "usage: tramex-merge --ue <log> --gnb <log> --mme <log> --output <log> \
 [--ue-offset-ms <n>] [--mme-offset-ms <n>]";
 
+/// Command-line arguments
 struct Args {
+    /// UE Capture
     ue: PathBuf,
+    /// gNB Capture
     gnb: PathBuf,
+    /// Core Capture
     mme: PathBuf,
+    /// Merged log to create
     output: PathBuf,
+    /// Offsets
     options: MergeOptions,
 }
 
+/// Read the command-line arguments
+///
+/// # Errors
+///
+/// Fails on an unknown, missing or invalid argument
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut ue, mut gnb, mut mme, mut output) = (None, None, None, None);
     let mut options = MergeOptions::default();
@@ -47,13 +65,22 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     })
 }
 
+/// Read a whole Capture
+///
+/// # Errors
+///
+/// Fails when the file cannot be read as text
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|err| format!("cannot read {}: {err}", path.display()))
 }
 
 /// Write `text` to `output` without ever replacing an existing file or leaving a partial one:
 /// write a temporary file next to it, then link it into place.
-fn publish(output: &Path, text: &str) -> Result<(), String> {
+///
+/// # Errors
+///
+/// Fails when `output` exists or cannot be written
+fn write_new_file(output: &Path, text: &str) -> Result<(), String> {
     if output.exists() {
         return Err(format!("{} already exists", output.display()));
     }
@@ -69,6 +96,11 @@ fn publish(output: &Path, text: &str) -> Result<(), String> {
     result.map_err(|err| format!("cannot write {}: {err}", output.display()))
 }
 
+/// Merge the Captures named on the command line
+///
+/// # Errors
+///
+/// Fails on bad arguments, unreadable Captures or an unwritable output
 fn run() -> Result<(), String> {
     let args = parse_args(std::env::args().skip(1)).map_err(|err| format!("{err}\n{USAGE}"))?;
     let (ue, gnb, mme) = (read(&args.ue)?, read(&args.gnb)?, read(&args.mme)?);
@@ -90,7 +122,7 @@ fn run() -> Result<(), String> {
         &args.options,
     )
     .map_err(|err| err.to_string())?;
-    publish(&args.output, &merged.text)?;
+    write_new_file(&args.output, &merged.text)?;
     eprintln!("{}", merged.report);
     eprintln!("wrote {}", args.output.display());
     Ok(())

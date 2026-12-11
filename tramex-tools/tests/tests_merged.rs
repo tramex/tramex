@@ -132,3 +132,18 @@ fn ordinary_logs_are_not_read_as_merged() {
     assert_eq!(data.events[0].node(), None);
     assert!(data.events[0].is_backbone());
 }
+
+#[test]
+fn body_lines_that_start_like_a_node_label_stay_in_their_row() {
+    let text = "\
+# TRAMEX-MERGED 1
+UE line=10 | 10:34:51.023 [PROD] -  1 IP-SIM: CBR_SEND
+UE capability report follows
+GNB is not a prefix here | either
+MME line=2 | 10:34:51.135 [NAS] FROM 1a  Registration request
+";
+    let (data, errors) = load(text);
+    assert!(errors.is_empty(), "errors: {errors:?}");
+    assert_eq!(data.events.len(), 2);
+    assert_eq!(data.events[0].text.as_ref().map(Vec::len), Some(3));
+}

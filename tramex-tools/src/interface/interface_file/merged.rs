@@ -34,19 +34,31 @@ pub fn is_merged<S: AsRef<str>>(lines: &[S]) -> bool {
     lines.first().is_some_and(|line| line.as_ref().trim_end() == MARKER)
 }
 
-/// Node of a prefix label
-fn node_of(label: &str) -> Option<SourceLog> {
-    match label {
-        "UE" => Some(SourceLog::UE),
-        "GNB" => Some(SourceLog::ENB),
-        "MME" => Some(SourceLog::MME),
-        _ => None,
-    }
+/// Prefix label of each Node
+const NODE_LABELS: [(SourceLog, &str); 3] = [(SourceLog::UE, "UE"), (SourceLog::ENB, "GNB"), (SourceLog::MME, "MME")];
+
+/// Prefix label of a Node: `UE`, `GNB` or `MME`
+pub fn node_label(node: SourceLog) -> &'static str {
+    NODE_LABELS
+        .iter()
+        .find_map(|(candidate, label)| (*candidate == node).then_some(*label))
+        .unwrap_or("GNB")
 }
 
-/// Whether a line is a prefixed row header (starts with a Node label and a space)
+/// Node of a prefix label
+fn node_of(label: &str) -> Option<SourceLog> {
+    NODE_LABELS
+        .iter()
+        .find_map(|(node, candidate)| (*candidate == label).then_some(*node))
+}
+
+/// Whether a line is a prefixed row header: a Node label, then ` | ` followed by a
+/// timestamped header. Body lines that merely start with `UE ` are not headers.
 fn looks_prefixed(line: &str) -> bool {
     line.split_once(' ').is_some_and(|(label, _)| node_of(label).is_some())
+        && line
+            .split_once(SEPARATOR)
+            .is_some_and(|(_, header)| starts_with_timestamp(header))
 }
 
 /// Split a prefixed header into its context and the original header
@@ -92,30 +104,30 @@ fn parse_prefix(line: &str) -> Result<(MergedContext, &str), String> {
     Ok((MergedContext { node, line, fields }, header))
 }
 
-/// Rows of a merged log, read from its prefixes
-#[derive(Debug, Clone, Default)]
-pub struct MergedRows {
-    /// Line range of each row (header first), in file order
-    pub ranges: Vec<Range<usize>>,
-    /// Context of each row, parallel to `ranges`
-    pub contexts: Vec<MergedContext>,
+/// One row of a merged log, read from its prefix
+#[derive(Debug, Clone)]
+pub struct MergedRow {
+    /// Line range of the row in the merged log (header first)
+    pub lines: Range<usize>,
+    /// Where the row came from
+    pub context: MergedContext,
 }
 
-/// Remove the prefix of every row header in place and return the rows.
+/// Remove the prefix of every row header in place and return the rows, in file order.
 ///
-/// A line starting with `UE `, `GNB ` or `MME ` is a row header and must carry a
-/// valid prefix; any other line belongs to the row above it.
+/// A line made of a Node label, a prefix and ` | ` before a timestamped header is a
+/// row header and its prefix must be valid; any other line belongs to the row above it.
 ///
 /// # Errors
 ///
 /// Fails on a malformed or duplicate prefix field, or on text before the first row.
-pub fn strip_prefixes(lines: &mut [String]) -> Result<MergedRows, TramexError> {
-    let mut rows = MergedRows::default();
+pub fn strip_prefixes(lines: &mut [String]) -> Result<Vec<MergedRow>, TramexError> {
+    let mut rows: Vec<MergedRow> = Vec::new();
     for idx in 0..lines.len() {
         let line = &lines[idx];
         if !looks_prefixed(line) {
             let is_comment_or_blank = line.starts_with('#') || line.trim().is_empty();
-            if rows.ranges.is_empty() && !is_comment_or_blank {
+            if rows.is_empty() && !is_comment_or_blank {
                 return Err(merged_error(idx, "text before the first row".to_string()));
             }
             // The merger prefixes every line that starts with a timestamp.
@@ -127,11 +139,13 @@ pub fn strip_prefixes(lines: &mut [String]) -> Result<MergedRows, TramexError> {
         let (context, header) = parse_prefix(line).map_err(|reason| merged_error(idx, reason))?;
         let header = header.to_string();
         lines[idx] = header;
-        if let Some(previous) = rows.ranges.last_mut() {
-            previous.end = idx;
+        if let Some(previous) = rows.last_mut() {
+            previous.lines.end = idx;
         }
-        rows.ranges.push(idx..lines.len());
-        rows.contexts.push(context);
+        rows.push(MergedRow {
+            lines: idx..lines.len(),
+            context,
+        });
     }
     Ok(rows)
 }

@@ -257,11 +257,7 @@ fn display_log(ui: &mut egui::Ui, curr_trace: &Trace, show_full: &mut bool, _tex
             });
         // Rows of a merged log: Node that logged it and its line in that Node's Capture
         if let Some(merged) = &curr_trace.merged {
-            let node = match merged.node {
-                tramex_tools::interface::types::SourceLog::UE => "UE",
-                tramex_tools::interface::types::SourceLog::ENB => "gNB",
-                tramex_tools::interface::types::SourceLog::MME => "MME",
-            };
+            let node = tramex_tools::interface::interface_file::merged::node_label(merged.node);
             ui.label(egui::RichText::new(format!("{node} · line {}", merged.line)).strong());
         }
         ui.label(egui::RichText::new(format!("{:?}", &curr_trace.additional_infos)).color(colors.text_weak));
