@@ -23,10 +23,10 @@ const DEFAULT_OUTPUT: &str = "merged.log";
 
 /// Command-line arguments
 struct Args {
-    /// UE Capture, if any
-    ue: Option<PathBuf>,
     /// gNB Capture
     gnb: PathBuf,
+    /// UE Capture, if any
+    ue: Option<PathBuf>,
     /// Core Capture, if any
     mme: Option<PathBuf>,
     /// Merged log to create

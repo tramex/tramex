@@ -214,6 +214,7 @@ mod tests {
                     retx: None,
                     rv_idx: None,
                     crc: None,
+                    measurements: Default::default(),
                 },
             }),
         )

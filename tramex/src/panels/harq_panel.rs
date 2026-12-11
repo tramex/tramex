@@ -177,7 +177,7 @@ impl HarqArrow {
                 );
                 (*harq_process, label)
             }
-            PHYChannelData::Pdsch { retx, rv_idx, crc } => {
+            PHYChannelData::Pdsch { retx, rv_idx, crc, .. } => {
                 let label = format!(
                     "{}:{} PDSCH retx={} rv_idx={}{}",
                     phy.frame,

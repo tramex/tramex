@@ -1,8 +1,9 @@
 //! Power Panel
 //!
-//! Displays three point graphs sharing the same SFN (System Frame Number) X axis,
-//! built from the uplink measurements reported on PUSCH / PUCCH PHY traces:
-//! EPRE (energy per resource element), TA (timing advance) and CSI.
+//! Displays four point graphs sharing the same SFN (System Frame Number) X axis,
+//! built from the measurements logged on PHY traces by the receiver of each
+//! channel: the gNB on PUSCH / PUCCH, the UE on PDSCH / PDCCH. The metrics are
+//! EPRE (energy per resource element), SNR, TA (timing advance) and CSI.
 //!
 //! Only points are drawn (no lines) since events do not arrive in SFN order.
 //! The X axis shows a window of frames which is re-centered on the focused event.
@@ -15,7 +16,7 @@ use egui::{self, Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, St
 use tramex_tools::{
     data::{AdditionalInfos, Trace},
     errors::TramexError,
-    interface::parser::parser_phy::{PHYChannelData, PHYChannelType, UlMeasurements},
+    interface::parser::parser_phy::{Measurements, PHYChannelType},
     interface::types::SourceLog,
 };
 
@@ -51,7 +52,7 @@ fn global_slot(hfn: u32, frame: u16, slot: u8, slots_per_frame: usize) -> usize 
     (hfn as usize * FRAMES_PER_HFN + frame as usize) * slots_per_frame + slot as usize
 }
 
-/// A measurement sample extracted from a PUSCH / PUCCH trace
+/// A measurement sample extracted from a PUSCH, PUCCH, PDSCH or PDCCH trace
 #[derive(Debug, Clone)]
 struct PowerSample {
     /// Index in the trace list
@@ -67,25 +68,32 @@ struct PowerSample {
     /// Slot number within frame
     slot: u8,
     /// Parsed measurements
-    measurements: UlMeasurements,
+    measurements: Measurements,
 }
 
 impl PowerSample {
-    /// Try to create a sample from a trace (PUSCH / PUCCH with at least one
-    /// measurement). In a merged log only gNB rows count: a UE row's values are
-    /// what the UE transmitted, not what the gNB received.
+    /// Try to create a sample from a PHY trace with at least one measurement,
+    /// as the receiver of its channel measured it: the gNB for PUSCH / PUCCH,
+    /// the UE for PDSCH / PDCCH. In a merged log, values logged by the sending
+    /// Node are left out, and a Merged downlink row is plotted with the UE's
+    /// `ue_` values.
     fn from_trace(trace: &Trace, index: usize) -> Option<Self> {
-        if crate::panels::logged_by(trace) != SourceLog::ENB {
-            return None;
-        }
         let AdditionalInfos::PHYInfos(phy) = &trace.additional_infos else {
             return None;
         };
-        let measurements = match &phy.channel_data {
-            PHYChannelData::Pusch { measurements, .. } | PHYChannelData::Pucch { measurements, .. } => measurements.clone(),
-            _ => return None,
+        let own = phy.channel_data.measurements()?;
+        let uplink = matches!(phy.channel_type, PHYChannelType::PUSCH | PHYChannelType::PUCCH);
+        let receiver = if uplink { SourceLog::ENB } else { SourceLog::UE };
+        let measurements = match trace.merged.as_deref() {
+            // An ordinary log: each Node logs measurements only for what it receives
+            None => own.clone(),
+            Some(merged) if merged.node == receiver => own.clone(),
+            Some(merged) if merged.counterpart.is_some_and(|(node, _)| node == receiver) => {
+                Measurements::from_fields(|key| merged.field(&format!("ue_{key}")).map(str::to_string))
+            }
+            Some(_) => return None,
         };
-        if measurements == UlMeasurements::default() {
+        if measurements == Measurements::default() {
             return None;
         }
         Some(Self {
@@ -110,6 +118,8 @@ impl PowerSample {
 enum Metric {
     /// Energy Per Resource Element
     Epre,
+    /// Signal-to-Noise Ratio
+    Snr,
     /// Timing Advance
     Ta,
     /// Channel State Information
@@ -118,21 +128,23 @@ enum Metric {
 
 impl Metric {
     /// All metrics, in display order (top to bottom)
-    const ALL: [Metric; 3] = [Metric::Epre, Metric::Ta, Metric::Csi];
+    const ALL: [Metric; 4] = [Metric::Epre, Metric::Snr, Metric::Ta, Metric::Csi];
 
     /// Graph title
     fn title(self) -> &'static str {
         match self {
             Metric::Epre => "EPRE (dB)",
+            Metric::Snr => "SNR (dB)",
             Metric::Ta => "Timing Advance (µs)",
             Metric::Csi => "CSI",
         }
     }
 
     /// Extract the metric value from measurements
-    fn value(self, m: &UlMeasurements) -> Option<f64> {
+    fn value(self, m: &Measurements) -> Option<f64> {
         match self {
             Metric::Epre => m.epre.map(f64::from),
+            Metric::Snr => m.snr.map(f64::from),
             Metric::Ta => m.ta.map(f64::from),
             Metric::Csi => m.csi.map(f64::from),
         }
@@ -141,7 +153,7 @@ impl Metric {
     /// Minimum Y span so that flat data is not zoomed into noise
     fn min_span(self) -> f64 {
         match self {
-            Metric::Epre => 2.0,
+            Metric::Epre | Metric::Snr => 2.0,
             Metric::Ta => 1.0,
             Metric::Csi => 2.0,
         }
@@ -150,13 +162,18 @@ impl Metric {
     /// Format a value for axis labels / tooltips
     fn format(self, v: f64) -> String {
         match self {
-            Metric::Epre | Metric::Ta => format!("{v:.1}"),
+            Metric::Epre | Metric::Snr | Metric::Ta => format!("{v:.1}"),
             Metric::Csi => format!("{v:.0}"),
         }
     }
 }
 
-/// Power Panel — EPRE / TA / CSI point graphs over SFN
+/// Default of a channel toggle: shown
+fn shown() -> bool {
+    true
+}
+
+/// Power Panel — EPRE / SNR / TA / CSI point graphs over SFN
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct PowerPanel {
     /// Samples, sorted by absolute slot index
@@ -175,6 +192,14 @@ pub struct PowerPanel {
 
     /// Show PUCCH samples
     show_pucch: bool,
+
+    /// Show PDSCH samples
+    #[serde(default = "shown")]
+    show_pdsch: bool,
+
+    /// Show PDCCH samples
+    #[serde(default = "shown")]
+    show_pdcch: bool,
 
     /// Currently focused trace index (for highlight)
     #[serde(skip)]
@@ -208,6 +233,8 @@ impl PowerPanel {
             window_frames: DEFAULT_WINDOW_FRAMES,
             show_pusch: true,
             show_pucch: true,
+            show_pdsch: true,
+            show_pdcch: true,
             focused_trace_index: None,
             hfn_tracker: HfnTracker::default(),
             slots_per_frame: DEFAULT_SLOTS_PER_FRAME,
@@ -248,6 +275,8 @@ impl PowerPanel {
     fn channel_color(channel: PHYChannelType, is_dark: bool) -> Color32 {
         match channel {
             PHYChannelType::PUCCH => ResourceType::Pucch.color(is_dark),
+            PHYChannelType::PDSCH => ResourceType::Pdsch.color(is_dark),
+            PHYChannelType::PDCCH => ResourceType::Pdcch.color(is_dark),
             _ => ResourceType::Pusch.color(is_dark),
         }
     }
@@ -257,6 +286,8 @@ impl PowerPanel {
         match sample.channel_type {
             PHYChannelType::PUSCH => self.show_pusch,
             PHYChannelType::PUCCH => self.show_pucch,
+            PHYChannelType::PDSCH => self.show_pdsch,
+            PHYChannelType::PDCCH => self.show_pdcch,
             _ => false,
         }
     }
@@ -286,6 +317,8 @@ impl PowerPanel {
             for (label, rt, flag) in [
                 ("PUSCH", ResourceType::Pusch, &mut self.show_pusch),
                 ("PUCCH", ResourceType::Pucch, &mut self.show_pucch),
+                ("PDSCH", ResourceType::Pdsch, &mut self.show_pdsch),
+                ("PDCCH", ResourceType::Pdcch, &mut self.show_pdcch),
             ] {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
                 let color = if *flag {
@@ -299,7 +332,7 @@ impl PowerPanel {
         });
     }
 
-    /// Draw the three graphs
+    /// Draw the graphs, one per metric
     fn draw_power(&mut self, ui: &mut egui::Ui) {
         self.draw_controls(ui);
         ui.separator();
@@ -308,7 +341,9 @@ impl PowerPanel {
         let theme = ThemeColors::get(ui);
         let is_dark = ui.visuals().dark_mode;
         let available = ui.available_size();
-        if available.x < Y_LABEL_WIDTH + 40.0 || available.y < X_LABEL_HEIGHT + 3.0 * (GRAPH_TITLE_HEIGHT + 20.0) {
+        if available.x < Y_LABEL_WIDTH + 40.0
+            || available.y < X_LABEL_HEIGHT + Metric::ALL.len() as f32 * (GRAPH_TITLE_HEIGHT + 20.0)
+        {
             return;
         }
 
@@ -486,6 +521,8 @@ impl PowerPanel {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             let channel = match sample.channel_type {
                 PHYChannelType::PUCCH => "PUCCH",
+                PHYChannelType::PDSCH => "PDSCH",
+                PHYChannelType::PDCCH => "PDCCH",
                 _ => "PUSCH",
             };
             let m = &sample.measurements;
@@ -633,12 +670,50 @@ mod tests {
     }
 
     #[test]
-    fn only_what_the_gnb_received_is_plotted() {
+    fn each_channel_is_plotted_as_its_receiver_measured_it() {
         let epres = epres(
-            "GNB line=1 ue_line=4 hfn=0 ue_epre=-70.0 | 10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 cr=0.92 retx=0 crc=OK snr=26.2 epre=-90.2 ta=-0.1\n\
-             UE line=5 hfn=0 | 10:34:51.350 [PHY] UL 019f 00 479f   208.9 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=1 epre=-60.0\n",
+            "GNB line=1 ue_line=4 hfn=0 ue_epre=-70.0 | 10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 cr=0.92 retx=0 crc=OK snr=26.2 epre=-90.2 ta=-0.1
+\
+             UE line=5 hfn=0 | 10:34:51.350 [PHY] UL 019f 00 479f   208.9 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=1 epre=-60.0
+\
+             UE line=6 hfn=0 | 10:34:51.351 [PHY] DL 019f 00 479f   209.1 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 crc=OK snr=32.5 epre=-85.7
+\
+             GNB line=2 ue_line=7 hfn=0 ue_crc=OK ue_epre=-84.0 | 10:34:51.352 [PHY] DL 019f 01 479f   209.2 PDSCH: harq=7 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 retx=0
+\
+             GNB line=3 | 10:34:51.353 [PHY] DL 019f 01 479f   209.3 PDSCH: harq=8 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 retx=0
+\
+             UE line=8 hfn=0 | 10:34:51.354 [PHY] DL 019f 00 479f   209.4 PDCCH: ss_id=2 cce_index=6 al=2 dci=1_1 epre=-80.5
+",
         );
-        assert_eq!(epres, vec![Some(-90.2)]);
+        assert_eq!(epres, vec![Some(-90.2), Some(-85.7), Some(-84.0), Some(-80.5)]);
+    }
+
+    #[test]
+    fn snr_is_plotted_as_the_receiver_measured_it() {
+        let snrs: Vec<Option<f64>> = load_merged(
+            "GNB line=1 ue_line=4 hfn=0 | 10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 crc=OK snr=26.2 epre=-90.2 ta=-0.1\n\
+             UE line=6 hfn=0 | 10:34:51.351 [PHY] DL 019f 00 479f   209.1 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 crc=OK snr=32.5 epre=-85.7\n\
+             GNB line=2 ue_line=7 hfn=0 ue_crc=OK ue_snr=31.0 ue_epre=-84.0 | 10:34:51.352 [PHY] DL 019f 01 479f   209.2 PDSCH: harq=7 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 retx=0\n",
+        )
+        .iter()
+        .enumerate()
+        .filter_map(|(index, event)| PowerSample::from_trace(event, index))
+        .map(|sample| Metric::Snr.value(&sample.measurements))
+        .collect();
+        assert_eq!(snrs, vec![Some(26.2_f32.into()), Some(32.5_f32.into()), Some(31.0)]);
+    }
+
+    #[test]
+    fn an_ordinary_ue_log_plots_what_the_ue_received() {
+        let events = crate::panels::tests::load_log(
+            "10:34:51.351 [PHY] DL 019f 00 479f   209.1 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 crc=OK snr=32.5 epre=-85.7
+",
+        );
+        let sample = PowerSample::from_trace(&events[0], 0).expect("a sample");
+        assert_eq!(
+            (sample.channel_type, sample.measurements.epre),
+            (PHYChannelType::PDSCH, Some(-85.7))
+        );
     }
 
     /// Slot the window centres on after the rows of `log` are added and row
