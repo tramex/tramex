@@ -53,7 +53,7 @@ pub struct MergeOptions {
 
 /// Where a clock offset came from
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum OffsetSource {
+pub enum OffsetProvenance {
     /// The Capture has no rows: there is nothing to align
     #[default]
     NotNeeded,
@@ -66,12 +66,12 @@ pub enum OffsetSource {
     },
 }
 
-impl fmt::Display for OffsetSource {
+impl fmt::Display for OffsetProvenance {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            OffsetSource::NotNeeded => write!(f, "no rows"),
-            OffsetSource::Manual => write!(f, "manual"),
-            OffsetSource::Estimated { supporting_rows } => write!(f, "estimated from {supporting_rows} rows"),
+            OffsetProvenance::NotNeeded => write!(f, "no rows"),
+            OffsetProvenance::Manual => write!(f, "manual"),
+            OffsetProvenance::Estimated { supporting_rows } => write!(f, "estimated from {supporting_rows} rows"),
         }
     }
 }
@@ -88,7 +88,7 @@ pub struct MergeReport {
     /// UE offset applied, in milliseconds
     pub ue_offset_ms: i64,
     /// Where the UE offset came from
-    pub ue_offset: OffsetSource,
+    pub ue_offset: OffsetProvenance,
     /// Core offset applied, in milliseconds
     pub mme_offset_ms: i64,
     /// UE↔gNB Anchors per channel, by channel name
@@ -253,6 +253,13 @@ fn prefix(row: &Row, ue_counterpart: Option<&Row>, phy: Option<&PhyRow<'_>>) -> 
     prefix
 }
 
+/// Put rows on the gNB clock by adding a clock offset
+fn shift(rows: &mut [Row], offset_ms: i64) {
+    for row in rows {
+        row.corrected_ms += offset_ms;
+    }
+}
+
 /// Merge the three Captures.
 ///
 /// # Errors
@@ -271,11 +278,11 @@ pub fn merge(
     ];
     let [gnb_lines, ue_lines, mme_lines] = &captures;
     cell::check_same_cell(ue_lines, gnb_lines)?;
-    let gnb_rows = read_rows(Node::Gnb, gnb_lines, 0)?;
-    let mut ue_rows = read_rows(Node::Ue, ue_lines, 0)?;
+    let gnb_rows = read_rows(Node::Gnb, gnb_lines)?;
+    let mut ue_rows = read_rows(Node::Ue, ue_lines)?;
     let (ue_offset_ms, ue_offset) = match options.ue_offset_ms {
-        Some(offset_ms) => (offset_ms, OffsetSource::Manual),
-        None if ue_rows.is_empty() => (0, OffsetSource::NotNeeded),
+        Some(offset_ms) => (offset_ms, OffsetProvenance::Manual),
+        None if ue_rows.is_empty() => (0, OffsetProvenance::NotNeeded),
         None => {
             let estimate = estimate_offset((&gnb_rows, gnb_lines), (&ue_rows, ue_lines)).map_err(|reason| {
                 MergeError::NoClockOffset {
@@ -286,16 +293,15 @@ pub fn merge(
             })?;
             (
                 estimate.offset_ms,
-                OffsetSource::Estimated {
+                OffsetProvenance::Estimated {
                     supporting_rows: estimate.supporting_rows,
                 },
             )
         }
     };
-    for row in &mut ue_rows {
-        row.corrected_ms += ue_offset_ms;
-    }
-    let mme_rows = read_rows(Node::Mme, mme_lines, options.mme_offset_ms)?;
+    shift(&mut ue_rows, ue_offset_ms);
+    let mut mme_rows = read_rows(Node::Mme, mme_lines)?;
+    shift(&mut mme_rows, options.mme_offset_ms);
 
     let (gnb_phy, ue_phy) = place_on_radio_grid((&gnb_rows, gnb_lines), (&ue_rows, ue_lines));
     let anchors = find_anchors(&gnb_phy, &ue_phy);

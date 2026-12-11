@@ -17,6 +17,20 @@ fn cell_of(lines: &[&str]) -> FileMetadata {
     FileMetadata::parse_from_lines(&header)
 }
 
+/// Fail when both Captures give `name` and their values differ
+///
+/// # Errors
+///
+/// The values differ.
+fn same_value<T: PartialEq + std::fmt::Display>(name: &str, ue: Option<T>, gnb: Option<T>) -> Result<(), MergeError> {
+    match (ue, gnb) {
+        (Some(ue), Some(gnb)) if ue != gnb => Err(MergeError::DifferentCells {
+            reason: format!("{name} {ue} in the UE capture, {gnb} in the gNB capture"),
+        }),
+        _ => Ok(()),
+    }
+}
+
 /// Check that the UE and gNB Captures describe one cell the merger supports.
 /// A value only one Capture gives is not compared.
 ///
@@ -26,23 +40,9 @@ fn cell_of(lines: &[&str]) -> FileMetadata {
 /// is neither 0 nor 1.
 pub(crate) fn check_same_cell(ue_lines: &[&str], gnb_lines: &[&str]) -> Result<(), MergeError> {
     let (ue, gnb) = (cell_of(ue_lines), cell_of(gnb_lines));
-    let differ = |name: &str, ue: Option<String>, gnb: Option<String>| match (ue, gnb) {
-        (Some(ue), Some(gnb)) if ue != gnb => Err(MergeError::DifferentCells {
-            reason: format!("{name} {ue} in the UE capture, {gnb} in the gNB capture"),
-        }),
-        _ => Ok(()),
-    };
-    differ("PCI", ue.pci.map(|pci| pci.to_string()), gnb.pci.map(|pci| pci.to_string()))?;
-    differ(
-        "ARFCN",
-        ue.arfcn.map(|arfcn| arfcn.to_string()),
-        gnb.arfcn.map(|arfcn| arfcn.to_string()),
-    )?;
-    differ(
-        "numerology",
-        ue.dl_mu.map(|mu| mu.to_string()),
-        gnb.dl_mu.map(|mu| mu.to_string()),
-    )?;
+    same_value("PCI", ue.pci, gnb.pci)?;
+    same_value("ARFCN", ue.arfcn, gnb.arfcn)?;
+    same_value("numerology", ue.dl_mu, gnb.dl_mu)?;
     if let Some(mu) = [ue.dl_mu, gnb.dl_mu]
         .into_iter()
         .flatten()

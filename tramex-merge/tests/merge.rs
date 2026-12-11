@@ -1,4 +1,4 @@
-use tramex_merge::{CaptureInput, MergeError, MergeOptions, OffsetSource, merge};
+use tramex_merge::{CaptureInput, MergeError, MergeOptions, OffsetProvenance, merge};
 
 /// Clocks already aligned: these tests have too few PHY rows to estimate an offset
 const ALIGNED: MergeOptions = MergeOptions {
@@ -516,7 +516,7 @@ fn the_ue_clock_offset_is_estimated_from_unique_phy_rows() {
     )
     .expect("merge succeeds");
     assert_eq!(out.report.ue_offset_ms, 9_954_551);
-    assert_eq!(out.report.ue_offset, OffsetSource::Estimated { supporting_rows: 4 });
+    assert_eq!(out.report.ue_offset, OffsetProvenance::Estimated { supporting_rows: 4 });
     assert!(
         body(&out.text).iter().all(|row| row.contains("ue_line=")),
         "{:#?}",
@@ -539,7 +539,7 @@ fn a_manual_offset_replaces_the_estimate() {
     )
     .expect("merge succeeds");
     assert_eq!(out.report.ue_offset_ms, 9_954_555);
-    assert_eq!(out.report.ue_offset, OffsetSource::Manual);
+    assert_eq!(out.report.ue_offset, OffsetProvenance::Manual);
 }
 
 #[test]
@@ -568,7 +568,7 @@ fn an_empty_ue_capture_needs_no_offset() {
         &MergeOptions::default(),
     )
     .expect("merge succeeds");
-    assert_eq!(out.report.ue_offset, OffsetSource::NotNeeded);
+    assert_eq!(out.report.ue_offset, OffsetProvenance::NotNeeded);
 }
 
 /// gNB cell header line of the reference export, with `pci` and `dl_mu` changed
@@ -619,4 +619,31 @@ fn captures_of_different_cells_are_not_merged() {
 fn numerologies_other_than_0_and_1_are_not_merged() {
     let err = merge_cells("", &gnb_cell(500, 2)).expect_err("numerology 2");
     assert!(err.to_string().contains("numerology"), "{err}");
+}
+
+#[test]
+fn two_pucchs_in_one_slot_that_differ_by_cyclic_shift_each_find_their_counterpart() {
+    let gnb = "\
+10:34:51.315 [PHY] UL 019f 01 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=1
+10:34:51.315 [PHY] UL 019f 01 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=5 occ=0 sr=1
+";
+    let ue = "\
+10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=5 occ=0 sr=1
+10:34:51.314 [PHY] UL 0001 00 479f  204.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=1
+";
+    assert_eq!(
+        prefixes(ue, gnb),
+        vec!["GNB line=1 ue_line=2 hfn=0", "GNB line=2 ue_line=1 hfn=0"]
+    );
+}
+
+#[test]
+fn captures_with_different_numerologies_are_not_merged() {
+    let ue = ue_cell(500, 632_628).replace("\"dl_mu\":1", "\"dl_mu\":0");
+    let err = merge_cells(&ue, &gnb_cell(500, 1)).expect_err("different numerologies");
+    assert!(
+        err.to_string()
+            .contains("numerology 0 in the UE capture, 1 in the gNB capture"),
+        "{err}"
+    );
 }

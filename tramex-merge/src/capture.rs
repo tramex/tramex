@@ -71,12 +71,13 @@ fn header_time_ms(header: &str) -> Option<i64> {
     Some(((hours * 60 + minutes) * 60 + seconds) * 1000 + millis)
 }
 
-/// Place every block of one Capture on the corrected timeline
+/// Place every block of one Capture on its own clock, unrolled past midnight
+/// (the clock offset is added later)
 ///
 /// # Errors
 ///
 /// Fails on a line that is neither a comment nor part of a timestamped row
-pub(crate) fn read_rows(node: Node, lines: &[&str], offset_ms: i64) -> Result<Vec<Row>, MergeError> {
+pub(crate) fn read_rows(node: Node, lines: &[&str]) -> Result<Vec<Row>, MergeError> {
     let mut rows = Vec::new();
     let mut day_ms = 0;
     let mut previous_raw: Option<i64> = None;
@@ -103,7 +104,7 @@ pub(crate) fn read_rows(node: Node, lines: &[&str], offset_ms: i64) -> Result<Ve
         }
         previous_raw = Some(raw);
         // Small backward steps are logging jitter: keep the Capture's own order.
-        last_ms = last_ms.max(raw + day_ms + offset_ms);
+        last_ms = last_ms.max(raw + day_ms);
         rows.push(Row {
             corrected_ms: last_ms,
             node,

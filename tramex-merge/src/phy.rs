@@ -29,6 +29,15 @@ struct ChannelKeys {
     has_rnti: bool,
 }
 
+// Every identity list must fit in a Signature.
+const _: () = {
+    let mut idx = 0;
+    while idx < ANCHOR_CHANNELS.len() {
+        assert!(ANCHOR_CHANNELS[idx].identity.len() <= MAX_IDENTITY_FIELDS);
+        idx += 1;
+    }
+};
+
 /// Channels whose rows can be Anchors
 const ANCHOR_CHANNELS: [ChannelKeys; 5] = [
     ChannelKeys {
@@ -51,8 +60,8 @@ const ANCHOR_CHANNELS: [ChannelKeys; 5] = [
     },
     ChannelKeys {
         channel: "PUCCH",
-        identity: &["format", "prb", "symb"],
-        when_logged: &["prb2", "cs", "occ"],
+        identity: &["format", "prb", "symb", "cs", "occ"],
+        when_logged: &["prb2"],
         has_rnti: true,
     },
     ChannelKeys {
@@ -262,85 +271,93 @@ pub(crate) struct OffsetEstimate {
     pub(crate) supporting_rows: usize,
 }
 
+/// One row pair that could fix the UE↔gNB clock offset
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct OffsetCandidate<'a> {
+    /// gNB time minus UE time, in milliseconds
+    residual_ms: i64,
+    /// `DL` or `UL`
+    direction: &'a str,
+    /// System frame number
+    frame: u16,
+    /// Slot
+    slot: u8,
+}
+
 /// Estimate the offset to add to the UE clock to match the gNB clock.
 ///
 /// Candidates are PHY rows whose signature, without the SFN epoch, is unique on
 /// both sides; each gives one gNB-minus-UE residual. The offset is accepted only
-/// if one cluster of residuals at most [`OFFSET_CLUSTER_MS`] wide holds most
-/// candidates, covers [`OFFSET_MIN_SLOTS`] distinct slots, and no other cluster
-/// is half its size. The UE logs DL rows after and UL rows before the gNB, so
-/// the offset is the midpoint of the DL and UL medians within the cluster.
+/// if one cluster of residuals at most [`OFFSET_CLUSTER_MS`] wide holds more than
+/// half of the candidates, covers [`OFFSET_MIN_SLOTS`] distinct slots, and no
+/// other cluster is half its size. The UE logs DL rows after and UL rows before
+/// the gNB, so the offset is the midpoint of the DL and UL medians within the
+/// cluster (one median when the cluster has a single direction).
 ///
 /// # Errors
 ///
 /// Says why no offset can be trusted.
 pub(crate) fn estimate_offset(gnb: (&[Row], &[&str]), ue: (&[Row], &[&str])) -> Result<OffsetEstimate, String> {
     /// Rows of one Capture by signature without epoch, with their time
-    fn buckets<'a>((rows, lines): (&[Row], &[&'a str])) -> HashMap<Signature<'a>, Vec<i64>> {
-        let mut buckets: HashMap<Signature<'a>, Vec<i64>> = HashMap::new();
+    fn buckets<'a>((rows, lines): (&[Row], &[&'a str])) -> HashMap<Signature<'a>, Vec<(i64, PhyHeader<'a>)>> {
+        let mut buckets: HashMap<Signature<'a>, Vec<(i64, PhyHeader<'a>)>> = HashMap::new();
         for row in rows {
             if let Some(header) = PhyHeader::parse(lines[row.lines.start])
                 && let Some(signature) = Signature::of(&header, 0)
             {
-                buckets.entry(signature).or_default().push(row.corrected_ms);
+                buckets.entry(signature).or_default().push((row.corrected_ms, header));
             }
         }
         buckets
     }
     let ue_buckets = buckets(ue);
-    // (residual, direction, frame, slot) of every candidate
-    let mut candidates: Vec<(i64, &str, u16, u8)> = buckets(gnb)
+    let mut candidates: Vec<OffsetCandidate<'_>> = buckets(gnb)
         .into_iter()
-        .filter_map(
-            |(signature, gnb_times)| match (&gnb_times[..], ue_buckets.get(&signature).map(Vec::as_slice)) {
-                (&[gnb_ms], Some(&[ue_ms])) => Some((gnb_ms - ue_ms, signature.direction, signature.frame, signature.slot)),
-                _ => None,
-            },
-        )
+        .filter_map(|(signature, gnb_rows)| {
+            let ([(gnb_ms, gnb_header)], Some([(ue_ms, ue_header)])) =
+                (&gnb_rows[..], ue_buckets.get(&signature).map(Vec::as_slice))
+            else {
+                return None;
+            };
+            ChannelKeys::of(gnb_header)?
+                .agree_when_logged(gnb_header, ue_header)
+                .then_some(OffsetCandidate {
+                    residual_ms: gnb_ms - ue_ms,
+                    direction: signature.direction,
+                    frame: signature.frame,
+                    slot: signature.slot,
+                })
+        })
         .collect();
     candidates.sort_unstable();
     if candidates.is_empty() {
         return Err("no PHY row is unique on both sides".to_string());
     }
-    // Widest-populated window of OFFSET_CLUSTER_MS, then the best one outside it
-    let best_window = |skip: &dyn Fn(i64) -> bool| -> (usize, usize) {
-        let mut best = (0, 0);
-        let mut start = 0;
-        for end in 0..candidates.len() {
-            while candidates[end].0 - candidates[start].0 > OFFSET_CLUSTER_MS {
-                start += 1;
-            }
-            let count = candidates[start..=end].iter().filter(|candidate| !skip(candidate.0)).count();
-            if count > best.1 - best.0 {
-                best = (start, start + count);
-            }
-        }
-        best
-    };
-    let (start, end) = best_window(&|_| false);
-    let cluster = &candidates[start..end];
-    let (low, high) = (cluster[0].0, cluster[cluster.len() - 1].0);
-    let (other_start, other_end) = best_window(&|residual| (low..=high).contains(&residual));
-    let mut slots: Vec<(u16, u8)> = cluster.iter().map(|(_, _, frame, slot)| (*frame, *slot)).collect();
+    let cluster = densest_cluster(&candidates);
+    let (low, high) = (cluster[0].residual_ms, cluster[cluster.len() - 1].residual_ms);
+    let others: Vec<OffsetCandidate<'_>> = candidates
+        .iter()
+        .filter(|candidate| !(low..=high).contains(&candidate.residual_ms))
+        .copied()
+        .collect();
+    let rival = densest_cluster(&others).len();
+    let mut slots: Vec<(u16, u8)> = cluster.iter().map(|candidate| (candidate.frame, candidate.slot)).collect();
     slots.sort_unstable();
     slots.dedup();
     let summary = format!(
-        "{} of {} unique PHY rows agree, over {} slots",
+        "{} of {} unique PHY rows agree, over {} slots; the next cluster has {rival}",
         cluster.len(),
         candidates.len(),
         slots.len()
     );
-    if slots.len() < OFFSET_MIN_SLOTS
-        || cluster.len() * 2 <= candidates.len()
-        || (other_end - other_start) * 2 >= cluster.len()
-    {
+    if slots.len() < OFFSET_MIN_SLOTS || cluster.len() * 2 <= candidates.len() || rival * 2 >= cluster.len() {
         return Err(summary);
     }
     let median = |direction: &str| {
         let residuals: Vec<i64> = cluster
             .iter()
-            .filter(|candidate| candidate.1 == direction)
-            .map(|candidate| candidate.0)
+            .filter(|candidate| candidate.direction == direction)
+            .map(|candidate| candidate.residual_ms)
             .collect();
         (!residuals.is_empty()).then(|| residuals[residuals.len() / 2])
     };
@@ -353,6 +370,22 @@ pub(crate) fn estimate_offset(gnb: (&[Row], &[&str]), ue: (&[Row], &[&str])) -> 
         offset_ms,
         supporting_rows: cluster.len(),
     })
+}
+
+/// The most candidates whose residuals fit in [`OFFSET_CLUSTER_MS`]; `candidates`
+/// are sorted by residual
+fn densest_cluster<'c, 'a>(candidates: &'c [OffsetCandidate<'a>]) -> &'c [OffsetCandidate<'a>] {
+    let mut best = 0..0;
+    let mut start = 0;
+    for end in 0..candidates.len() {
+        while candidates[end].residual_ms - candidates[start].residual_ms > OFFSET_CLUSTER_MS {
+            start += 1;
+        }
+        if end + 1 - start > best.len() {
+            best = start..end + 1;
+        }
+    }
+    &candidates[best]
 }
 
 /// One Anchor: a gNB row and a UE row that record the same transmission
