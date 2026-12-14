@@ -1405,7 +1405,10 @@ impl EventSubscriber for ResourceBlocks {
                         cce_index: Some(cce_index),
                         al: Some(al),
                         ..
-                    } => context.cell_state.pdcch.cells(event.ue_id, ss_id, cce_index, al.into()),
+                    } => context
+                        .cell_state
+                        .pdcch
+                        .cells(event.node(), event.ue_id, ss_id, cce_index, al.into()),
                     _ => Vec::new(),
                 };
                 self.add_phy_event(event, index, pdcch_cells, phy_info.clone());

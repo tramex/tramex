@@ -86,8 +86,15 @@ impl CellState {
     }
 
     /// Update the state with the trace at `index`. Must be called on traces in order.
+    ///
+    /// The PDCCH section takes the rows of every Node: a SIB1 describes the same cell and per-UE
+    /// configurations are kept per Node. In a merged log the other sections only take Backbone rows,
+    /// as the gNB Capture alone would.
     pub fn apply(&mut self, trace: &Trace, index: usize) {
         self.pdcch.apply(trace);
+        if !trace.is_backbone() {
+            return;
+        }
         self.rrc.apply(trace, index);
         self.bearers.apply(trace, index);
         self.identity.apply(trace, index);
@@ -99,6 +106,12 @@ impl CellState {
 mod tests {
     #![allow(clippy::missing_panics_doc)]
     use super::*;
+    use crate::data::AdditionalInfos;
+    use crate::interface::association::TraceRelation;
+    use crate::interface::interface_file::merged::MergedContext;
+    use crate::interface::layer::Layer;
+    use crate::interface::parser::parser_rrc::RRCInfos;
+    use crate::interface::types::{Direction, SourceLog};
 
     #[test]
     fn history_lookup_and_replace() {
@@ -114,5 +127,48 @@ mod tests {
         );
         assert!(h.changed_at(5) && !h.changed_at(4));
         assert_eq!(h.latest(), Some(&'c'));
+    }
+
+    fn ue_row(layer: Layer, canal_msg: &str, text: Vec<String>) -> Trace {
+        Trace {
+            timestamp: 0,
+            layer,
+            direction: Direction::DL,
+            ue_id: Some(1),
+            additional_infos: AdditionalInfos::RRCInfos(RRCInfos {
+                direction: Direction::DL,
+                canal: "BCCH-NR".into(),
+                canal_msg: canal_msg.into(),
+            }),
+            text: Some(text),
+            binary: None,
+            relation: TraceRelation::default(),
+            merged: Some(Box::new(MergedContext {
+                node: SourceLog::UE,
+                line: 40,
+                counterpart: None,
+                fields: Vec::new(),
+            })),
+        }
+    }
+
+    #[test]
+    fn a_sib1_of_the_ue_capture_gives_the_cell_its_common_search_spaces() {
+        let mut state = CellState::default();
+        // CORESET0 comes from the gNB header of the merged log (enb-export.log)
+        state.set_metadata(&FileMetadata {
+            pci: Some(500),
+            dl_mu: Some(1),
+            ssb_mu: Some(1),
+            coreset0_prb: Some((3, 48)),
+            coreset0_idx: Some(10),
+            ..Default::default()
+        });
+        assert!(state.pdcch.cells(Some(SourceLog::UE), Some(1), 1, 0, 4).is_empty());
+        // SIB1 of ue-export.log (lines 40-232): commonSearchSpaceList has search space 1 on CORESET0
+        let capture = include_str!("../../../tests/full/ue-export.log");
+        let sib1: Vec<String> = capture.lines().skip(39).take(193).map(String::from).collect();
+        state.apply(&ue_row(Layer::RRC, "SIB1", sib1), 0);
+        assert!(!state.pdcch.cells(Some(SourceLog::UE), Some(1), 1, 0, 4).is_empty());
     }
 }

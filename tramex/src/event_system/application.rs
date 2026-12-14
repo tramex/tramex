@@ -225,10 +225,7 @@ impl Application {
             let Some(event) = self.event_store.events().get(index) else {
                 continue;
             };
-            // In a merged log, only gNB rows drive the cell state, as the gNB Capture alone would
-            if event.is_backbone() {
-                self.cell_state.apply(event, index);
-            }
+            self.cell_state.apply(event, index);
             let context = EventContext {
                 all_events: self.event_store.events(),
                 current_index: self.event_store.current_index(),
