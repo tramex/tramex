@@ -4,6 +4,7 @@ extend-exclude = ["*.log"]
 
 [default.extend-words]
 UE = "UE"
+ues = "ues"
 uper = "uper"
 MCH = "MCH"
 assocations = "assocations"
