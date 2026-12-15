@@ -65,7 +65,7 @@ This section will define the layout and the various panels available.
 ### Layout overview
 
 ```
-┌ Menu bar ─────────────────────────────────────────────────────────┐
+┌ Menu bar: Menu | Windows | Capture info | Merge | Settings | About ┐
 ├ Toolbar: ◀ Previous  ▶ Next  | Event 12 / 4567 | Time 12:03:01.234 │
 │                                             [ RRC ] [ NAS ] [ Radio ] │
 ├────────┬──────────────────────────────────────────────────────────┤
@@ -74,6 +74,17 @@ This section will define the layout and the various panels available.
 ├────────┴──────────────────────────────────────────────────────────┤
 └ Status bar: source | Loaded N / total | auto-loading | Fully loaded ┘
 ```
+
+---
+
+### Menu Bar
+
+- **Menu**: reset the window positions, About, Quit
+- **Windows**: show or hide each panel (once a source is open), see [Panel groups](#panel-groups)
+- **Capture info**: metadata and cell state (once a source is open), see [Capture Info Window](#capture-info-window)
+- **Merge**: merge gNB, UE and core captures, see [Merging UE, gNB and core captures](#merging-ue-gnb-and-core-captures)
+- **Settings**: see [Options and Settings](#options-and-settings)
+- **About**: links to the documentation and the repository
 
 ---
 
@@ -115,7 +126,6 @@ The analysis panels are floating windows grouped by topic. Selecting a group wit
 
 - The **RRC** group is selected automatically when a file is opened or a websocket is connected.
 - The Chronograph belongs to the NAS group (it is listed there in the Windows menu) but is also opened by the RRC shortcut, as it is useful in both contexts.
-- The Chronograph belongs to the NAS group (it is listed there in the Windows menu) but is also opened by the RRC shortcut, as it is useful in both contexts.
 - Clicking the active group closes its panels.
 - To mix panels from several groups, or to show a single panel, use the **Windows** menu in the top bar: `Show all` / `Hide all` and one checkbox per panel. The menu stays open while you tick panels; click outside to close it.
 - The layer selection can be refined afterwards in **Settings → Layers**.
@@ -143,6 +153,28 @@ The Message panel is fixed in the center of the window and displays the detailed
 - **AI Explain button**: Sends the current trace to a configured AI provider (e.g., Mistral) for an explanation
 - The AI returns a human-readable explanation of the protocol message, displayed as formatted Markdown
 - Useful for understanding complex RRC, NAS, or NGAP messages without consulting external documentation
+
+---
+
+### Capture Info Window
+
+The **Capture info** menu of the top bar opens a window with two tabs.
+
+**Metadata**: what the header of the capture says about the node and its cell: technology, node, version, PCI, mode, ARFCN, number of resource blocks, numerologies, CORESET0, SSB... It is the same for the whole capture; only known fields are listed. In a merged log, it is the gNB's header.
+
+**Cell state**: the configuration **in force at the current event**. It follows you when you navigate, backward too:
+
+| Section | Content |
+|---------|---------|
+| **RRC and bearers** | RRC state, last RRC message, SRB and DRB |
+| **RAN config** | SIB1, SIB2 and SIB3 fields, allowed and configured NSSAI |
+| **Identity** | Addresses, DNN/APN, GUTI, TAI, AMBR, QoS rules |
+| **PDCCH: cell** | Search spaces and CORESETs known for the whole cell (CORESET0 from the header, then SIB1) |
+| **PDCCH: UEs** | Search spaces and CORESETs of each UE, from its RRC setup and reconfigurations. The UE of the current event is highlighted and unfolded |
+
+*Nothing known at this point* means that no event up to the current one gave this information. For example, a UE already connected when the capture started has no PDCCH configuration, because its RRC setup was not logged.
+
+In a merged log, the PDCCH sections use the rows of every node and name the node of each UE; the other sections only use the gNB's rows.
 
 ---
 
@@ -416,6 +448,8 @@ The Resource Blocks panel visualizes the 5G NR Physical Resource Block (PRB) all
 - Hover over cells for detailed PHY allocation info
 - Grays out slots outside the received event range
 
+**PDCCH:** a PDCCH line gives no PRB. Its position comes from its search space and CORESET, learned from the capture's header (search space 0), SIB1 (common search spaces) and the UE's RRC setup or reconfiguration (UE search spaces). A PDCCH whose search space is not known is not drawn. See the PDCCH sections of the [Capture Info Window](#capture-info-window) to check what is known at the current event.
+
 ---
 
 ### HARQ Panel
@@ -497,14 +531,34 @@ The Power panel displays four point graphs sharing a common SFN (System Frame Nu
 
 ## Merging UE, gNB and core captures
 
-The `tramex-merge` command line merges the captures of one session, logged by a gNB and by a UE, a core (MME/AMF) or both, into one log that Tramex opens like any other:
+Captures of one session, logged by a gNB and by a UE, a core (MME/AMF) or both, can be merged into one log that Tramex opens like any other. Only the gNB capture is required: merge it with a UE capture, a core capture, or both.
+
+### From the application
+
+Click **Merge** in the top bar; no source needs to be open.
+
+1. **Choose…** the gNB capture, then the UE and/or core capture. **✖** removes a chosen capture.
+2. Leave **Offset (ms)** empty to let Tramex estimate the clock offset of the UE or core capture, or type the number of milliseconds to add to its timestamps.
+3. Click **Merge**. The window then shows what the merge did, or why it stopped.
+4. Click **Open in Tramex** to analyze the merged log right away (it replaces the source currently open), or **Save as…** to keep it. The merged log is not saved until you do so.
+
+In the web version, the page does not respond while it merges large captures.
+
+### From the command line
+
+`tramex-merge` does the same:
 
 ```sh
 tramex-merge --gnb gnb.log --ue ue.log --mme mme.log
 ```
 
 - `--gnb` is required. `--ue` and `--mme` are optional: leave one out to merge the gNB capture with the other only.
-- The merged log is written to `merged.log` in the current directory unless `--output` names another file.
+- The merged log is written to `merged.log` in the current directory unless `--output` names another file. The output file must not exist yet: the command never overwrites a file.
+- What the merge did (rows per node, both offsets and where they came from, anchors per channel, rows left unmerged) is printed on stderr.
+
+If it answers `missing --ue` or `missing --mme`, the installed version dates from before these captures became optional: run `cargo install --path tramex-merge --force` from the repository.
+
+### How captures are merged
 
 - The merged log follows the gNB capture's order. A PDSCH, PUSCH, PDCCH, PUCCH or PRACH that both the UE and the gNB logged becomes one **Merged row**, and so does an NGAP PDU that both the gNB and the core logged. Every other UE and core row stays after the merged row it follows in its own capture (PHY anchors for the UE, NGAP anchors for the core) and before the next one; between them it is placed by time.
 - The UE and core clocks are put on the gNB's clock. Each offset is estimated, from shared PHY rows (UE) and shared NGAP PDUs (core), unless it is given:
@@ -512,8 +566,6 @@ tramex-merge --gnb gnb.log --ue ue.log --mme mme.log
   - `--mme-offset-ms N`: milliseconds to add to the core capture's timestamps
 
   Each flag needs its capture (`--ue-offset-ms` without `--ue` is refused).
-- What the merge did (rows per node, both offsets and where they came from, anchors per channel, rows left unmerged) is printed on stderr.
-- The output file must not exist yet: the merge never overwrites a file.
 
 The merge stops and writes nothing when:
 - the gNB capture's header does not give its cell (PCI, ARFCN and numerology, from a `# Cell` or `# Metadata:` line);
@@ -522,7 +574,9 @@ The merge stops and writes nothing when:
 - a clock offset cannot be trusted and was not given (`UE↔gNB: no reliable clock offset (…); set it with --ue-offset-ms`);
 - a line of a capture is not part of a timestamped row.
 
-Open the merged log with **Open file...**. Each row of a merged log belongs to the Node that logged it, and the Message panel shows it (for example `GNB · line 1113 + UE · line 7209` for a Merged row). Association runs in each Node's own capture order, so a merged log gives the same parent links as each capture opened on its own. HARQ feedback links stay within a Node. The radio panels read the merged fields: see the HARQ, Power and Chronograph sections. The log format is described in [Log File Format](./amarisoft-resources/log_file_format.md#tramex-merged-log).
+### Reading a merged log
+
+Open a saved merged log with **Open file...**. Each row of a merged log belongs to the Node that logged it, and the Message panel shows it (for example `GNB · line 1113 + UE · line 7209` for a Merged row). Association runs in each Node's own capture order, so a merged log gives the same parent links as each capture opened on its own. HARQ feedback links stay within a Node. The radio panels read the merged fields: see the HARQ, Power and Chronograph sections. The log format is described in [Log File Format](./amarisoft-resources/log_file_format.md#tramex-merged-log).
 
 ---
 

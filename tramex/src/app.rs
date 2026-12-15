@@ -5,6 +5,7 @@ use tramex_tools::errors::TramexError;
 
 use crate::frontend::FrontEnd;
 use crate::make_hyperlink;
+use crate::merge_window::MergeWindow;
 
 #[cfg(feature = "ai")]
 use crate::ai_settings::AISettings;
@@ -31,6 +32,10 @@ pub struct TramexApp {
     #[serde(skip)]
     /// Active tab in the settings window
     settings_tab: SettingsTab,
+
+    #[serde(skip)]
+    /// Merge window
+    merge_window: MergeWindow,
 
     /// Runtime parameters (persisted between sessions)
     pub parameters: crate::parameters::Parameters,
@@ -90,6 +95,14 @@ impl TramexApp {
 
         // Windows menu button
         self.frontend.menu_bar(ui);
+
+        if ui
+            .button("Merge")
+            .on_hover_text("Merge gNB, UE and core captures into one log")
+            .clicked()
+        {
+            self.merge_window.open = !self.merge_window.open;
+        }
 
         ui.menu_button("Settings", |ui| {
             #[cfg(feature = "ai")]
@@ -244,6 +257,7 @@ impl Default for TramexApp {
             show_about_windows: false,
             show_settings_window: false,
             settings_tab: SettingsTab::default(),
+            merge_window: MergeWindow::default(),
             parameters: crate::parameters::Parameters::default(),
             #[cfg(feature = "ai")]
             ai_settings: AISettings::default(),
@@ -274,6 +288,11 @@ impl eframe::App for TramexApp {
 
         if self.show_settings_window {
             self.ui_settings_window(ui.ctx());
+        }
+
+        if let Some(file) = self.merge_window.show(ui.ctx()) {
+            self.frontend.open_file(file);
+            ui.ctx().request_repaint();
         }
 
         self.frontend.set_parameters(&self.parameters);

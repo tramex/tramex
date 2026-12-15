@@ -56,6 +56,14 @@ impl FileHandler {
         s
     }
 
+    /// Create a file handler with `file` already chosen
+    pub fn with_file(file: File) -> Self {
+        let mut handler = Self::new();
+        handler.picked_path = file.file_path.file_name().map(|name| name.to_string_lossy().into_owned());
+        handler.file = Some(file);
+        handler
+    }
+
     /// Parse the current URL to get the files list URL
     fn parse_current_url() -> Option<String> {
         #[cfg(target_arch = "wasm32")]

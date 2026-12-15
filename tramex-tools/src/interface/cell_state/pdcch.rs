@@ -1,10 +1,12 @@
 //! PDCCH section: CORESETs and search spaces from the MIB (metadata), SIB1 and RRC setup / reconfiguration
 
+use super::History;
 use crate::data::{AdditionalInfos, Trace};
 use crate::interface::coreset::{Coreset, PdcchConfig, initial_bwp_start};
+use crate::interface::interface_file::merged::node_label;
 use crate::interface::parse_config::FileMetadata;
 use crate::interface::types::SourceLog;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Cell-wide PDCCH configuration (MIB, SIB1) and per-UE configuration (RRC setup / reconfiguration)
 #[derive(Debug, Clone, Default)]
@@ -13,13 +15,13 @@ pub struct PdcchSection {
     pci: Option<u16>,
     /// First PRB of the initial DL BWP, from SIB1
     bwp_start: u16,
-    /// Cell-wide PDCCH configuration, seeded with search space 0 / CORESET0 from the MIB
-    cell: PdcchConfig,
+    /// Cell-wide PDCCH configuration by trace index, seeded with search space 0 / CORESET0 from the MIB
+    cell: History<PdcchConfig>,
     /// True once a SIB1 has been applied (it is broadcast repeatedly and rarely changes)
     sib1_seen: bool,
-    /// Per-UE PDCCH configuration, overriding the cell-wide one, by (Node, `ue_id`):
+    /// Per-UE PDCCH configuration by trace index, overriding the cell-wide one, by (Node, `ue_id`):
     /// in a merged log each Node numbers its UEs on its own
-    ue: HashMap<(Option<SourceLog>, u64), PdcchConfig>,
+    ue: HashMap<(Option<SourceLog>, u64), History<PdcchConfig>>,
 }
 
 impl PdcchSection {
@@ -29,13 +31,15 @@ impl PdcchSection {
         if let Some(coreset0) = Coreset::coreset0(metadata) {
             // Search space 0 always uses CORESET0; its first symbol is assumed to be 0
             // (the real value comes from the searchSpaceZero table)
-            self.cell.search_spaces.insert(0, (0, 0));
-            self.cell.coresets.insert(0, coreset0);
+            let mut cell = PdcchConfig::default();
+            cell.search_spaces.insert(0, (0, 0));
+            cell.coresets.insert(0, coreset0);
+            self.cell.push(0, cell);
         }
     }
 
-    /// Update the section with a trace. Must be called on traces in order.
-    pub fn apply(&mut self, trace: &Trace) {
+    /// Update the section with the trace at `index`. Must be called on traces in order.
+    pub fn apply(&mut self, trace: &Trace, index: usize) {
         let AdditionalInfos::RRCInfos(rrc) = &trace.additional_infos else {
             return;
         };
@@ -51,22 +55,38 @@ impl PdcchSection {
         if is_sib1 {
             self.sib1_seen = true;
             self.bwp_start = initial_bwp_start(&json).unwrap_or(0);
-            self.cell.apply_rrc(&json, self.bwp_start, self.pci);
+            let mut cell = self.cell.latest().cloned().unwrap_or_default();
+            if cell.apply_rrc(&json, self.bwp_start, self.pci) {
+                self.cell.push(index, cell);
+            }
         } else if let Some(ue) = trace.ue_id {
             // RRC setup starts a new configuration; a reconfiguration is a delta on the current one
-            let cfg = self.ue.entry((trace.node(), ue)).or_default();
-            if is_setup {
-                *cfg = PdcchConfig::default();
+            let history = self.ue.entry((trace.node(), ue)).or_default();
+            let mut cfg = history.latest().filter(|_| !is_setup).cloned().unwrap_or_default();
+            if cfg.apply_rrc(&json, self.bwp_start, self.pci) || is_setup {
+                history.push(index, cfg);
             }
-            cfg.apply_rrc(&json, self.bwp_start, self.pci);
         }
     }
 
-    /// (PRB, symbol) cells of a PDCCH logged by `node` (`Trace::node`), or empty if its search space
+    /// Cell-wide configuration in force at trace `index`
+    pub fn cell_at(&self, index: usize) -> Option<&PdcchConfig> {
+        self.cell.at(index)
+    }
+
+    /// Configurations of the UEs in force at trace `index`, by (Node, `ue_id`), in that order
+    pub fn ues_at(&self, index: usize) -> BTreeMap<(Option<&'static str>, u64), &PdcchConfig> {
+        self.ue
+            .iter()
+            .filter_map(|(&(node, ue), history)| Some(((node.map(node_label), ue), history.at(index)?)))
+            .collect()
+    }
+
+    /// (PRB, symbol) cells of a PDCCH logged by `node` (`Trace::node`) right after the last applied trace, or empty if its search space
     /// or CORESET is unknown (unknown configurations are never guessed)
     pub fn cells(&self, node: Option<SourceLog>, ue_id: Option<u64>, ss_id: u8, cce_index: u16, al: u16) -> Vec<(u16, u16)> {
-        let ue = ue_id.and_then(|ue| self.ue.get(&(node, ue)));
-        let configs = [ue, Some(&self.cell)];
+        let ue = ue_id.and_then(|ue| self.ue.get(&(node, ue))?.latest());
+        let configs = [ue, self.cell.latest()];
         let Some(&(coreset_id, first_symb)) = configs.iter().flatten().find_map(|c| c.search_spaces.get(&ss_id)) else {
             return Vec::new();
         };

@@ -98,6 +98,11 @@ impl Application {
         self.clear_all();
     }
 
+    /// Cell / UE configuration: the histories of its sections give the one in force at any loaded trace
+    pub fn cell_state(&self) -> &CellState {
+        &self.cell_state
+    }
+
     /// Get the current data source type
     pub fn data_source_type(&self) -> Option<String> {
         self.data_source.as_ref().map(|s| match s.source_type() {

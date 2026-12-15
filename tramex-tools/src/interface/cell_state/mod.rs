@@ -2,8 +2,8 @@
 //!
 //! The state is split in sections (PDCCH, RRC, bearers, identity, RAN config), each one updated trace by
 //! trace. At any point of the replay a section holds the configuration in force for the trace being
-//! processed, so consumers can resolve what they need when an event is added. Sections that panels
-//! navigate back in time (RRC, bearers, identity, RAN config) also keep a [`History`] by trace index.
+//! processed, so consumers can resolve what they need when an event is added. Every section also
+//! keeps a [`History`] by trace index, so panels can navigate back in time.
 
 pub mod bearers;
 pub mod identity;
@@ -91,7 +91,7 @@ impl CellState {
     /// configurations are kept per Node. In a merged log the other sections only take Backbone rows,
     /// as the gNB Capture alone would.
     pub fn apply(&mut self, trace: &Trace, index: usize) {
-        self.pdcch.apply(trace);
+        self.pdcch.apply(trace, index);
         if !trace.is_backbone() {
             return;
         }

@@ -15,7 +15,9 @@ pub use app::TramexApp;
 pub mod event_system;
 mod frontend;
 pub mod handlers;
+mod merge_window;
 pub mod panels;
+mod state_window;
 
 mod utils;
 pub use utils::*;
