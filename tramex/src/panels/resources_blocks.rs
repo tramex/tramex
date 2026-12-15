@@ -6,10 +6,10 @@
 //! Uses real PHY trace data (PDSCH/PUSCH) to populate the grid.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::NAVIGATE_REQUEST_ID;
+use crate::panels::{HfnTracker, NAVIGATE_REQUEST_ID};
 use crate::theme::ThemeColors;
 use egui::{Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
-use tramex_tools::interface::parser::parser_phy::PHYInfos;
+use tramex_tools::interface::parser::parser_phy::{PHYChannelData, PHYChannelType, PHYInfos};
 use tramex_tools::{data::AdditionalInfos, data::Trace, errors::TramexError};
 
 /// Number of PRBs (rows) - typical 5G NR bandwidth
@@ -206,6 +206,8 @@ impl SlotGrid {
 struct CachedPHYEvent {
     /// Index in the events vector
     trace_index: usize,
+    /// (PRB, symbol) cells of a PDCCH, resolved from the cell state when the event was added
+    pdcch_cells: Vec<(u16, u16)>,
     /// Hyper frame number
     hfn: u32,
     /// Parsed PHY information
@@ -284,6 +286,10 @@ pub struct ResourceBlocks {
     #[serde(skip)]
     end_limit: (u32, u16, u8),
 
+    /// Hyper-frame numbers of the PHY rows, across SFN wraps
+    #[serde(skip)]
+    hfn_tracker: HfnTracker,
+
     /// Currently focused event trace index (for highlight)
     #[serde(skip)]
     focused_trace_index: Option<usize>,
@@ -292,6 +298,10 @@ pub struct ResourceBlocks {
     /// on rebuild / view mode switch, and to highlight headers/labels)
     #[serde(skip)]
     focused_phy_info: Option<PHYInfos>,
+
+    /// HFN of the focused PHY row
+    #[serde(skip)]
+    focused_hfn: Option<u32>,
 
     /// Set when the view needs to auto-scroll to bring the focused event into view
     #[serde(skip)]
@@ -325,8 +335,10 @@ impl ResourceBlocks {
             cell_size: 10.0,
             start_limit: (0, 0, 0),
             end_limit: (0, 0, 0),
+            hfn_tracker: HfnTracker::default(),
             focused_trace_index: None,
             focused_phy_info: None,
+            focused_hfn: None,
             scroll_pending: false,
             needs_rebuild: true,
             view_mode: ViewMode::default(),
@@ -514,6 +526,14 @@ impl ResourceBlocks {
             }
 
             let slot_idx = event_global_slot - self.start_slot;
+
+            // PDCCH: cells were resolved when the event was added (empty if its configuration is unknown)
+            if matches!(phy.channel_data, PHYChannelData::Pdcch { .. }) {
+                for &(prb, symb) in &event.pdcch_cells {
+                    self.slots[slot_idx].set(prb.into(), symb.into(), ResourceType::Pdcch, Some(event.trace_index));
+                }
+                continue;
+            }
             let slot = &mut self.slots[slot_idx];
 
             // Map PHY channel to resource type
@@ -536,17 +556,27 @@ impl ResourceBlocks {
         }
     }
 
+    /// HFN of the focused PHY row `trace` (index `trace_index`, PHY infos
+    /// `phy`): the one the panel gave it when cached, otherwise as
+    /// [`crate::panels::focus_hfn`] finds it
+    fn hfn_of_focus(&self, trace: &Trace, trace_index: usize, phy: &PHYInfos) -> u32 {
+        if let Some(cached) = self.phy_events.iter().find(|e| e.trace_index == trace_index) {
+            return cached.hfn;
+        }
+        let nearest = self
+            .phy_events
+            .iter()
+            .min_by_key(|e| e.trace_index.abs_diff(trace_index))
+            .map(|e| (e.hfn, e.phy_info.frame));
+        crate::panels::focus_hfn(trace, phy.frame, nearest).unwrap_or(self.end_limit.0)
+    }
+
     /// Compute the absolute global slot index of the currently focused PHY event, if any
     fn focused_global_slot(&self) -> Option<usize> {
         let phy = self.focused_phy_info.as_ref()?;
         let spf = self.slots_per_frame();
         let frame_per_hfn = self.frame_per_hfn();
-        let hfn = self
-            .phy_events
-            .iter()
-            .find(|e| e.phy_info.frame == phy.frame && e.phy_info.slot == phy.slot)
-            .map(|e| e.hfn)
-            .unwrap_or(self.end_limit.0);
+        let hfn = self.focused_hfn.unwrap_or(self.end_limit.0);
         Some((hfn as usize * frame_per_hfn + phy.frame as usize) * spf + phy.slot as usize)
     }
 
@@ -1012,10 +1042,28 @@ impl ResourceBlocks {
                                 tramex_tools::interface::parser::parser_phy::PHYChannelType::PRACH => {
                                     "PRACH (Random Access)"
                                 }
+                                PHYChannelType::PDCCH => "PDCCH (DL Control)",
                                 _ => "Unknown",
                             };
 
-                            if self.view_mode == ViewMode::Symbol {
+                            if let PHYChannelData::Pdcch {
+                                ss_id: Some(ss_id),
+                                cce_index: Some(cce),
+                                al: Some(al),
+                                ..
+                            } = phy.channel_data
+                            {
+                                ui.label(format!(
+                                    "{}\nFrame {} | Slot {}\nSearch space {} | CCE {}-{} (AL {})",
+                                    channel_name,
+                                    phy.frame,
+                                    phy.slot,
+                                    ss_id,
+                                    cce,
+                                    (cce + u16::from(al)).saturating_sub(1),
+                                    al
+                                ));
+                            } else if self.view_mode == ViewMode::Symbol {
                                 ui.label(format!(
                                     "{}\nFrame {} | SubFrame {} | Slot {}\nPRB: {}-{} \nSymbols: {}-{}",
                                     channel_name,
@@ -1289,58 +1337,31 @@ impl ResourceBlocks {
         });
     }
 
-    /// Add a PHY event to the cache
-    fn add_phy_event(&mut self, trace_index: usize, phy_info: PHYInfos) {
-        let mut hfn = self.end_limit.0; // hyper frame number
+    /// Add a PHY event to the cache, unless its radio position is unknown. A PDCCH
+    /// comes with the (PRB, symbol) cells of its CORESET, resolved when it was added.
+    fn add_phy_event(&mut self, event: &Trace, trace_index: usize, pdcch_cells: Vec<(u16, u16)>, phy_info: PHYInfos) {
         let frame = phy_info.frame;
         let slot = phy_info.slot;
         let spf = self.slots_per_frame();
         let frame_per_hfn = self.frame_per_hfn();
+        let Some(hfn) = self.hfn_tracker.hfn(event) else {
+            return;
+        };
 
-        // Update limits
-        if self.start_limit == (0, 0, 0) {
-            // First event ever
-            self.start_limit = (0, frame, slot);
-            self.end_limit = (0, frame, slot);
+        // Update limits: the first event starts the range (merged-log rows,
+        // which can come out of radio order, may also start it earlier)
+        let position = (hfn, frame, slot);
+        if self.phy_events.is_empty() || (event.merged.is_some() && position < self.start_limit) {
+            self.start_limit = position;
         }
-        // Determine if this event extends our range forward or backward
-        // Compare using current HFN (will adjust if needed)
-        let candidate_pos = (frame, slot);
+        self.end_limit = self.hfn_tracker.latest();
 
-        if candidate_pos > (self.end_limit.1, self.end_limit.2) {
-            // Event extends range backward (old event from earlier HFN)
-            // Check for anti-wrap
-            let end_frame = self.end_limit.1;
-            if frame > end_frame && (frame - end_frame) > 512 {
-                // This frame is much larger than start but position is earlier
-                // Means this is from a previous HFN
-                hfn = hfn.saturating_sub(1);
-            } else {
-                self.end_limit = (hfn, frame, slot);
-            }
-        } else if candidate_pos < (self.end_limit.1, self.end_limit.2) {
-            // Event extends the range forward
-            // Check for wrap
-            let end_frame = self.end_limit.1;
-            if frame < end_frame && (end_frame - frame) > 512 {
-                // Frame wrapped around (e.g., 1023 -> 0), increment HFN
-                hfn += 1;
-                self.end_limit = (hfn, frame, slot);
-            }
-        }
-
-        // println!("Updated limits: {:?}, {:?}", self.start_limit, self.end_limit);
-
-        // Check if we already have this event (by trace_index)
-        // if let Some(existing) = self.phy_events.iter_mut().find(|e| e.trace_index == trace_index) {
-        //     existing.phy_info = phy_info;
-        // } else {
         self.phy_events.push(CachedPHYEvent {
             trace_index,
+            pdcch_cells,
             hfn,
             phy_info,
         });
-        // }
 
         // Check if this event affects the current window
         let event_global_slot = (hfn as usize * frame_per_hfn + frame as usize) * spf + slot as usize;
@@ -1365,7 +1386,7 @@ impl ResourceBlocks {
 }
 
 impl EventSubscriber for ResourceBlocks {
-    fn on_event_added(&mut self, event: &Trace, index: usize, _context: &EventContext) {
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // Check if this is a PHY event with PDSCH/PUSCH info
         if let AdditionalInfos::PHYInfos(phy_info) = &event.additional_infos {
             // Only cache PDSCH/PUSCH events
@@ -1375,8 +1396,22 @@ impl EventSubscriber for ResourceBlocks {
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PUSCH
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PUCCH
                     | tramex_tools::interface::parser::parser_phy::PHYChannelType::PRACH
+                    | tramex_tools::interface::parser::parser_phy::PHYChannelType::PDCCH
             ) {
-                self.add_phy_event(index, phy_info.clone());
+                // The context holds the configuration in force at this event: resolve the PDCCH location now
+                let pdcch_cells = match phy_info.channel_data {
+                    PHYChannelData::Pdcch {
+                        ss_id: Some(ss_id),
+                        cce_index: Some(cce_index),
+                        al: Some(al),
+                        ..
+                    } => context
+                        .cell_state
+                        .pdcch
+                        .cells(event.node(), event.ue_id, ss_id, cce_index, al.into()),
+                    _ => Vec::new(),
+                };
+                self.add_phy_event(event, index, pdcch_cells, phy_info.clone());
             }
         }
     }
@@ -1389,6 +1424,10 @@ impl EventSubscriber for ResourceBlocks {
         if let Some((phy_idx, phy)) = crate::panels::focus_phy(event, index, context.all_events) {
             self.focused_trace_index = Some(phy_idx);
             self.focused_phy_info = Some(phy.clone());
+            self.focused_hfn = context
+                .all_events
+                .get(phy_idx)
+                .map(|phy_trace| self.hfn_of_focus(phy_trace, phy_idx, phy));
             self.scroll_pending = true;
 
             if let Some(event_global_slot) = self.focused_global_slot() {
@@ -1409,8 +1448,10 @@ impl EventSubscriber for ResourceBlocks {
         self.ssb_configs.clear();
         self.start_limit = (0, 0, 0);
         self.end_limit = (0, 0, 0);
+        self.hfn_tracker = HfnTracker::default();
         self.focused_trace_index = None;
         self.focused_phy_info = None;
+        self.focused_hfn = None;
         self.scroll_pending = false;
         self.num_prbs = DEFAULT_NUM_PRBS;
         self.slots_per_subframe = DEFAULT_SLOTS_PER_SUBFRAME;
@@ -1454,5 +1495,76 @@ impl EventSubscriber for ResourceBlocks {
 impl super::PanelView for ResourceBlocks {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_grid(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::panels::tests::{load_log, load_merged};
+
+    /// A resource-block panel that was given the PDSCH/PUSCH/PUCCH/PRACH rows of `events`
+    fn panel_with(events: &[Trace]) -> ResourceBlocks {
+        let mut panel = ResourceBlocks::new();
+        for (index, event) in events.iter().enumerate() {
+            if let AdditionalInfos::PHYInfos(phy) = &event.additional_infos
+                && phy.channel_type != tramex_tools::interface::parser::parser_phy::PHYChannelType::PDCCH
+            {
+                panel.add_phy_event(event, index, Vec::new(), phy.clone());
+            }
+        }
+        panel
+    }
+
+    /// HFN the panel gives the focused row `index` of `events`
+    fn focused_hfn(events: &[Trace], index: usize) -> u32 {
+        let panel = panel_with(events);
+        let AdditionalInfos::PHYInfos(phy) = &events[index].additional_infos else {
+            panic!("not a PHY row");
+        };
+        panel.hfn_of_focus(&events[index], index, phy)
+    }
+
+    /// A PDSCH or PDCCH row of an ordinary gNB log at `frame`.`slot`
+    fn row(channel: &str, frame: u16, slot: u8) -> String {
+        match channel {
+            "PDCCH" => {
+                format!("10:00:00.000 [PHY] DL 0001 01 4601 {frame:4}.{slot} PDCCH: ss_id=2 cce_index=0 al=2 dci=1_1\n")
+            }
+            _ => format!("10:00:00.000 [PHY] DL 0001 01 4601 {frame:4}.{slot} PDSCH: harq=0 prb=0:2 symb=1:13\n"),
+        }
+    }
+
+    #[test]
+    fn a_focused_pdcch_takes_the_hfn_of_its_neighbours_not_of_an_older_slot() {
+        // 100.5 is seen in HFN 0, then the SFN wraps and 100.5 comes again in HFN 1
+        let log: String = [
+            row("PDSCH", 100, 5),
+            row("PDSCH", 600, 0),
+            row("PDSCH", 1023, 0),
+            row("PDSCH", 0, 0),
+            row("PDSCH", 100, 5),
+            row("PDCCH", 100, 5),
+        ]
+        .concat();
+        let events = load_log(&log);
+        assert_eq!(focused_hfn(&events, 5), 1);
+    }
+
+    #[test]
+    fn a_focused_pdcch_just_across_a_wrap_from_its_neighbour_takes_the_next_hfn() {
+        let log: String = [row("PDSCH", 1023, 19), row("PDCCH", 0, 1)].concat();
+        let events = load_log(&log);
+        assert_eq!(focused_hfn(&events, 1), 1);
+    }
+
+    #[test]
+    fn a_focused_merged_row_takes_its_own_hfn() {
+        let events = load_merged(
+            "GNB line=1 hfn=0 | 10:00:00.000 [PHY] DL 0001 01 4601  100.5 PDSCH: harq=0 prb=0:2 symb=1:13\n\
+             GNB line=2 hfn=2 | 10:00:20.480 [PHY] DL 0001 01 4601  100.5 PDCCH: ss_id=2 cce_index=0 al=2 dci=1_1\n",
+        );
+        assert_eq!(focused_hfn(&events, 1), 2);
     }
 }

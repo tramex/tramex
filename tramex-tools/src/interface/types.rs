@@ -87,7 +87,7 @@ pub enum LogLevel {
     DEBUG = 4,
 }
 
-#[derive(serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 /// SourceLog enum
 pub enum SourceLog {
     /// User Equipment

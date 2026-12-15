@@ -1,13 +1,14 @@
 //! This module contains the data structures used to store the data of the application.
 use crate::asn1_parser::parse_asn1_to_json;
-use crate::interface::association::{AssociationRules, AssociationStatus, TraceMatcher, TraceRelation};
+use crate::interface::association::{AssociationRules, AssociationStatus, CaptureOrder, TraceMatcher, TraceRelation};
 use crate::interface::{
+    interface_file::merged::MergedContext,
     layer::Layer,
     parse_config::FileMetadata,
     parser::{
         parser_gtpu::GTPUInfos, parser_nas::NASInfos, parser_ngap::NGAPInfos, parser_phy::PHYInfos, parser_rrc::RRCInfos,
     },
-    types::Direction,
+    types::{Direction, SourceLog},
 };
 use core::fmt::Debug;
 
@@ -68,9 +69,9 @@ impl Data {
 
         // Try each applicable rule
         let applicable_rules = rules.rules_for_layer(&layer);
+        let order = CaptureOrder::new(&self.events);
         for rule in applicable_rules {
-            let status =
-                TraceMatcher::find_relative(index, &self.events, rule, rules.perspective());
+            let status = TraceMatcher::find_relative(index, &self.events, &order, rule, rules.perspective());
 
             // Update the trace's relation
             // If we found a parent, set the relations
@@ -107,10 +108,14 @@ impl Data {
     /// - For each trace, finds rules where the trace's layer is the source layer
     /// - Computes the relationship and updates both parent (on source) and child (on target)
     ///
+    /// - Links each PDSCH to the uplink row carrying its HARQ feedback
+    ///
     /// After calling this method, you can use `trace.relation.get_parent_index()` or
     /// `trace.relation.get_child_index()` to get related traces.
     pub fn compute_all_associations(&mut self, rules: &AssociationRules) {
-        crate::interface::association::compute_associations(&mut self.events, rules, 0);
+        let mut associator = crate::interface::association::Associator::new();
+        associator.advance(&mut self.events, rules, 0, self.metadata.dl_mu);
+        associator.finish(&mut self.events);
     }
 
     /// Get the parent trace for a trace at the given index.
@@ -201,9 +206,28 @@ pub struct Trace {
 
     /// Parent/child relationship with other traces
     pub relation: TraceRelation,
+
+    /// Where the row came from, for rows of a merged log (`None` for ordinary logs)
+    pub merged: Option<Box<MergedContext>>,
 }
 
 impl Trace {
+    /// Node that logged this row, for rows of a merged log
+    pub fn node(&self) -> Option<SourceLog> {
+        self.merged.as_ref().map(|merged| merged.node)
+    }
+
+    /// Line of this row in the Capture of `node`, for rows of a merged log that
+    /// belong to that Node (a Merged row belongs to both Nodes of its Anchor)
+    pub fn line_in(&self, node: SourceLog) -> Option<usize> {
+        self.merged.as_ref().and_then(|merged| merged.line_in(node))
+    }
+
+    /// Whether this row belongs to the gNB Backbone (always true for ordinary logs)
+    pub fn is_backbone(&self) -> bool {
+        self.node().is_none_or(|node| node == SourceLog::ENB)
+    }
+
     /// Parse ASN.1 text from RRC messages and return as JSON
     ///
     /// # Returns

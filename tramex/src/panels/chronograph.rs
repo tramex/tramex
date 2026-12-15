@@ -10,7 +10,10 @@ use std::collections::BTreeSet;
 use tramex_tools::{
     data::{Data, Trace},
     errors::TramexError,
-    interface::{association::ASSOCIATION_LOOKBACK_WINDOW, layer::Layer, types::Direction},
+    interface::{
+        layer::Layer,
+        types::{Direction, SourceLog},
+    },
 };
 
 /// Hardware element in the chronograph
@@ -43,14 +46,19 @@ struct MessageArrow {
 }
 
 impl MessageArrow {
-    /// Determine arrow direction based on layer and direction
+    /// Determine arrow endpoints from the row's layer, direction and, in a
+    /// merged log, the Node that logged it
     fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
         let direction = trace.additional_infos.get_direction()?;
         let message = trace.additional_infos.get_message_name()?;
+        let node = crate::panels::logged_by(trace);
 
         let (from, to) = match trace.layer {
             Layer::RRC => {
-                // RRC: UE <-> BST
+                // RRC: UE <-> BST, as logged by one of them
+                if node == SourceLog::MME {
+                    return None;
+                }
                 match direction {
                     Direction::UL => (Hardware::UE, Hardware::BST),
                     Direction::DL => (Hardware::BST, Hardware::UE),
@@ -66,16 +74,20 @@ impl MessageArrow {
                 }
             }
             Layer::NGAP => {
-                // NGAP: BST <-> CN
-                // Check direction NGAP: TO = BST -> CN, FROM = CN -> BST
-                match direction {
-                    Direction::TO => (Hardware::BST, Hardware::CN),
-                    Direction::FROM => (Hardware::CN, Hardware::BST),
+                // NGAP: BST <-> CN; TO and FROM are read from the side of the
+                // Node that logged it
+                match (node, direction) {
+                    (SourceLog::ENB, Direction::TO) | (SourceLog::MME, Direction::FROM) => (Hardware::BST, Hardware::CN),
+                    (SourceLog::ENB, Direction::FROM) | (SourceLog::MME, Direction::TO) => (Hardware::CN, Hardware::BST),
                     _ => return None,
                 }
             }
             Layer::GTPU => {
-                // GTPU: BST <-> CN (uses TO/FROM like NGAP)
+                // GTPU: BST <-> CN (uses TO/FROM like NGAP), drawn only from the
+                // gNB's side
+                if node != SourceLog::ENB {
+                    return None;
+                }
                 match direction {
                     Direction::TO => (Hardware::BST, Hardware::CN),
                     Direction::FROM => (Hardware::CN, Hardware::BST),
@@ -459,23 +471,19 @@ impl EventSubscriber for Chronograph {
 
     fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
 
-    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
-        // Late associations: a DL trace at the end of a batch only gets its PHY
-        // parent once the next batch is processed. Refresh recent arrows that are
-        // still missing their carrier's frame:slot.
-        for arrow in self
-            .arrows
-            .iter_mut()
-            .rev()
-            .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
-        {
-            if arrow.frame_slot.is_none()
-                && let Some(t) = context.all_events.get(arrow.trace_index)
+    fn on_relations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        // A trace loaded at the end of a batch can get its PHY carrier with a later
+        // batch: show the carrier's frame:slot on its arrow
+        for &index in indices {
+            if let Some(position) = self.arrows.iter().rposition(|arrow| arrow.trace_index == index)
+                && let Some(trace) = context.all_events.get(index)
             {
-                arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+                self.arrows[position].frame_slot = crate::panels::phy_frame_slot(trace, context.all_events);
             }
         }
+    }
 
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // When a new event is added, create an arrow for it
         if let Some(arrow) = MessageArrow::from_trace(event, index, context.all_events) {
             // Check if arrow already exists (avoid duplicates when changing filters)
@@ -586,5 +594,96 @@ impl super::PanelView for Chronograph {
         // Note: Data is not available here, so we show arrows without it
         // This is fine since EventSubscriber updates the arrows
         self.draw_chronograph(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::panels::tests::{load_log, load_merged};
+
+    /// Arrow endpoints of each row of a merged log (`None`: no arrow)
+    fn endpoints(events: &[Trace]) -> Vec<Option<(Hardware, Hardware)>> {
+        events
+            .iter()
+            .enumerate()
+            .map(|(index, event)| MessageArrow::from_trace(event, index, events).map(|arrow| (arrow.from, arrow.to)))
+            .collect()
+    }
+
+    #[test]
+    fn ngap_endpoints_are_read_from_the_side_of_the_node_that_logged_it() {
+        let events = load_merged(
+            "MME line=155 | 10:34:51.076 [NGAP] TO 01dd 019f 127.0.1.1:38321 Initial context setup request\n\
+             GNB line=10 | 10:34:51.077 [NGAP] FROM 01dd 019f 127.0.1.100:38412 Initial context setup request\n\
+             GNB line=11 mme_line=160 | 10:34:51.080 [NGAP] TO 01dd 019f 127.0.1.100:38412 Initial context setup response\n",
+        );
+        assert_eq!(
+            endpoints(&events),
+            vec![
+                Some((Hardware::CN, Hardware::BST)),
+                Some((Hardware::CN, Hardware::BST)),
+                Some((Hardware::BST, Hardware::CN)),
+            ]
+        );
+    }
+
+    #[test]
+    fn nas_goes_between_ue_and_core_whoever_logged_it() {
+        let events = load_merged(
+            "UE line=234 | 10:34:51.026 [NAS] UL 0001 5GMM: Registration request\n\
+             MME line=52 | 10:34:51.075 [NAS] UL 01dd 5GMM: Registration request\n\
+             MME line=53 | 10:34:51.076 [NAS] DL 01dd 5GMM: Authentication request\n",
+        );
+        assert_eq!(
+            endpoints(&events),
+            vec![
+                Some((Hardware::UE, Hardware::CN)),
+                Some((Hardware::UE, Hardware::CN)),
+                Some((Hardware::CN, Hardware::UE)),
+            ]
+        );
+    }
+
+    #[test]
+    fn radio_rows_go_between_ue_and_gnb_and_never_come_from_the_core() {
+        let events = load_merged(
+            "UE line=11 | 10:34:51.023 [RRC] DL 0001 00 BCCH-BCH-NR: MIB\n\
+             GNB line=12 | 10:34:51.030 [RRC] UL 01a0 01 DCCH-NR: UL information transfer\n\
+             MME line=13 | 10:34:51.031 [RRC] UL 01a0 01 DCCH-NR: UL information transfer\n",
+        );
+        assert_eq!(
+            endpoints(&events),
+            vec![Some((Hardware::BST, Hardware::UE)), Some((Hardware::UE, Hardware::BST)), None]
+        );
+    }
+
+    #[test]
+    fn gtpu_is_only_drawn_for_the_gnb() {
+        let events = load_merged(
+            "GNB line=69 | 10:34:51.305 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x84e62b87 QFI=1 SDU_len=128: IP/UDP 192.168.2.2:2037 > 192.168.3.1:3000\n\
+             MME line=70 | 10:34:51.306 [GTPU] TO 127.0.1.1:2152 G-PDU TEID=0x84e62b87 QFI=1 SDU_len=128: IP/UDP 192.168.3.1:3000 > 192.168.2.2:2037\n\
+             UE line=71 | 10:34:51.307 [GTPU] TO 127.0.1.1:2152 G-PDU TEID=0x84e62b87 QFI=1 SDU_len=128: IP/UDP 192.168.3.1:3000 > 192.168.2.2:2037\n",
+        );
+        assert_eq!(endpoints(&events), vec![Some((Hardware::BST, Hardware::CN)), None, None]);
+    }
+
+    #[test]
+    fn rows_of_an_unknown_layer_get_no_arrow() {
+        let events = load_merged("MME line=80 | 10:34:52.000 [IMS] TO 127.0.0.1:5060 SIP REGISTER\n");
+        assert_eq!(endpoints(&events), vec![None]);
+    }
+
+    #[test]
+    fn an_ordinary_gnb_log_draws_as_before() {
+        let events = load_log(
+            "10:34:51.077 [NGAP] FROM 01dd 019f 127.0.1.100:38412 Initial context setup request\n\
+             10:34:51.078 [GTPU] TO 127.0.1.100:2152 G-PDU TEID=0x84e62b87 QFI=1 SDU_len=128: IP/UDP 192.168.2.2:2037 > 192.168.3.1:3000\n",
+        );
+        assert_eq!(
+            endpoints(&events),
+            vec![Some((Hardware::CN, Hardware::BST)), Some((Hardware::BST, Hardware::CN))]
+        );
     }
 }

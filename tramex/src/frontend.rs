@@ -8,9 +8,11 @@ use crate::event_system::WebSocketSource;
 use crate::event_system::{Application, FileSource, PanelGroup, create_application_with_panels};
 use crate::panels::navigation_panel::{NavState, NavigationPanel};
 use crate::set_open;
+use crate::state_window::{StateTab, StateWindow};
 use egui::{Ui, containers::menu::MenuButton, containers::menu::MenuConfig};
 use std::collections::BTreeSet;
 use tramex_tools::errors::{ErrorCode, TramexError};
+use tramex_tools::interface::interface_file::file_handler::File;
 
 #[derive(serde::Deserialize, serde::Serialize, Debug, Clone, PartialEq, Default)]
 /// Choice enum
@@ -65,6 +67,10 @@ pub struct FrontEnd {
     #[serde(skip)]
     /// Whether an incremental next-event search is in progress
     searching_next: bool,
+
+    #[serde(skip)]
+    /// Metadata and cell state window
+    state_window: StateWindow,
 }
 
 impl Default for FrontEnd {
@@ -78,6 +84,7 @@ impl Default for FrontEnd {
             application: Application::new(),
             source_set: false,
             searching_next: false,
+            state_window: StateWindow::default(),
         }
     }
 }
@@ -130,7 +137,26 @@ impl FrontEnd {
                         }
                     }
                 });
+
+            ui.menu_button("Capture info", |ui| {
+                for (tab, label) in [(StateTab::Metadata, "Metadata"), (StateTab::CellState, "Cell state")] {
+                    if ui.button(label).clicked() {
+                        self.state_window.open(tab);
+                        ui.close_kind(egui::UiKind::Menu);
+                    }
+                }
+            });
         }
+    }
+
+    /// Open `file` in place of the current source. The connector panel loads it on the next frame.
+    pub fn open_file(&mut self, file: File) {
+        self.application.clear_data_source();
+        self.source_set = false;
+        self.searching_next = false;
+        self.radio_choice = Choice::File;
+        self.connector = Some(Connector::File(FileHandler::with_file(file)));
+        self.open_menu_connector = true;
     }
 
     /// Check if interface is available (source set on Application)
@@ -319,6 +345,8 @@ impl FrontEnd {
         }
 
         if self.source_set {
+            self.state_window.show(ui.ctx(), &self.application);
+
             // Advance any in-progress next-event search within its time
             // budget so the toolbar below reflects this frame's result
             if self.searching_next {
@@ -729,7 +757,6 @@ mod tests {
     #![allow(clippy::missing_panics_doc)]
     use super::*;
     use std::path::PathBuf;
-    use tramex_tools::interface::interface_file::file_handler::File;
 
     #[test]
     fn incremental_search_navigates_to_next_enabled_event() {

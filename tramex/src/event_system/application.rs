@@ -3,6 +3,7 @@
 use super::{DataSource, EventBus, EventContext, EventStore, EventSubscriber};
 use tramex_tools::errors::{ErrorCode, TramexError};
 use tramex_tools::interface::association::AssociationRules;
+use tramex_tools::interface::cell_state::CellState;
 use tramex_tools::interface::layer::Layers;
 use tramex_tools::interface::parse_config::FileMetadata;
 
@@ -23,6 +24,9 @@ pub struct Application {
     /// File metadata (technology, version, etc.)
     metadata: FileMetadata,
 
+    /// Cell / UE configuration in force at the last processed event
+    cell_state: CellState,
+
     /// Association rules for computing trace relationships
     association_rules: AssociationRules,
 
@@ -39,6 +43,7 @@ impl Application {
             data_source: None,
             layers: Layers::new_optiniated(),
             metadata: FileMetadata::default(),
+            cell_state: CellState::default(),
             association_rules: AssociationRules::new(),
             parameters: crate::parameters::Parameters::default(),
         }
@@ -91,6 +96,11 @@ impl Application {
     pub fn clear_data_source(&mut self) {
         self.data_source = None;
         self.clear_all();
+    }
+
+    /// Cell / UE configuration: the histories of its sections give the one in force at any loaded trace
+    pub fn cell_state(&self) -> &CellState {
+        &self.cell_state
     }
 
     /// Get the current data source type
@@ -151,7 +161,7 @@ impl Application {
         if let Some(meta) = new_meta {
             log::info!("Application: Synced metadata from source - Technology: {:?}", meta.technology);
             self.metadata = meta;
-            self.association_rules.set_perspective(self.metadata.source.unwrap_or_default());
+            self.cell_state.set_metadata(&self.metadata);
             self.association_rules
                 .set_perspective(self.metadata.source.unwrap_or_default());
             self.event_bus.notify_metadata_changed(&self.metadata);
@@ -162,6 +172,21 @@ impl Application {
             log::debug!("Application: Polled {} new events", new_events.len());
             if let Err(e) = self.process_new_events(new_events) {
                 errors.extend(e);
+            }
+        }
+
+        // 3b. Everything loaded: pending associations end
+        if self.data_source.as_ref().is_some_and(|source| !source.has_more()) && !self.event_store.is_complete() {
+            let updated = self.event_store.set_complete();
+            if !updated.is_empty() {
+                let context = EventContext {
+                    all_events: self.event_store.events(),
+                    current_index: self.event_store.current_index(),
+                    layers: &self.layers,
+                    metadata: &self.metadata,
+                    cell_state: &self.cell_state,
+                };
+                self.event_bus.notify_relations_updated(&updated, &context);
             }
         }
 
@@ -194,23 +219,36 @@ impl Application {
         // Add events to store
         let range = self.event_store.add_events(new_events);
 
-        // Compute associations for the new batch (with lookback for cross-batch relationships)
-        let batch_start = range.start;
-        self.event_store.compute_associations(&self.association_rules, batch_start);
+        // Associate the new batch; earlier events may gain links too
+        let updated = self
+            .event_store
+            .compute_associations(&self.association_rules, range.start, self.metadata.dl_mu);
 
-        // Create context for subscribers
-        let context = EventContext {
-            all_events: self.event_store.events(),
-            current_index: self.event_store.current_index(),
-            layers: &self.layers,
-            metadata: &self.metadata,
-        };
-
-        // Notify all subscribers of new events
+        // Notify all subscribers of new events. The cell state is advanced one event at a time so that
+        // subscribers see the configuration in force at the event they are notified about.
         for index in range {
-            if let Some(event) = self.event_store.events().get(index) {
-                self.event_bus.notify_event_added(event, index, &context);
-            }
+            let Some(event) = self.event_store.events().get(index) else {
+                continue;
+            };
+            self.cell_state.apply(event, index);
+            let context = EventContext {
+                all_events: self.event_store.events(),
+                current_index: self.event_store.current_index(),
+                layers: &self.layers,
+                metadata: &self.metadata,
+                cell_state: &self.cell_state,
+            };
+            self.event_bus.notify_event_added(event, index, &context);
+        }
+        if !updated.is_empty() {
+            let context = EventContext {
+                all_events: self.event_store.events(),
+                current_index: self.event_store.current_index(),
+                layers: &self.layers,
+                metadata: &self.metadata,
+                cell_state: &self.cell_state,
+            };
+            self.event_bus.notify_relations_updated(&updated, &context);
         }
 
         // For auto-loading sources, automatically navigate to the last event
@@ -263,6 +301,7 @@ impl Application {
                         current_index: index,
                         layers: &self.layers,
                         metadata: &self.metadata,
+                        cell_state: &self.cell_state,
                     };
 
                     self.event_bus.notify_event_focused(event, index, &context);
@@ -302,6 +341,7 @@ impl Application {
                         current_index: index,
                         layers: &self.layers,
                         metadata: &self.metadata,
+                        cell_state: &self.cell_state,
                     };
 
                     self.event_bus.notify_event_focused(event, index, &context);
@@ -332,6 +372,7 @@ impl Application {
                 current_index: index,
                 layers: &self.layers,
                 metadata: &self.metadata,
+                cell_state: &self.cell_state,
             };
 
             self.event_bus.notify_event_focused(event, index, &context);
@@ -427,7 +468,7 @@ impl Application {
 
         self.event_store.clear();
         self.metadata = FileMetadata::default();
-        self.association_rules.set_perspective(self.metadata.source.unwrap_or_default());
+        self.cell_state.clear();
         self.association_rules
             .set_perspective(self.metadata.source.unwrap_or_default());
         self.event_bus.notify_cleared();
@@ -494,7 +535,7 @@ impl Application {
     pub fn set_metadata(&mut self, metadata: FileMetadata) {
         log::info!("Application: Setting metadata - Technology: {:?}", metadata.technology);
         self.metadata = metadata;
-        self.association_rules.set_perspective(self.metadata.source.unwrap_or_default());
+        self.cell_state.set_metadata(&self.metadata);
         self.association_rules
             .set_perspective(self.metadata.source.unwrap_or_default());
         self.event_bus.notify_metadata_changed(&self.metadata);

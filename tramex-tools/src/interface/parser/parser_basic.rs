@@ -43,6 +43,7 @@ impl BasicParser {
             text: Some(text),
             binary,
             relation: TraceRelation::default(),
+            merged: None,
         };
         Ok(trace)
     }

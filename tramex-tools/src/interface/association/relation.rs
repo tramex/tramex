@@ -1,4 +1,4 @@
-//! Trace relation structures for parent/child associations
+//! Trace relation structures: parent/child associations and HARQ feedback links
 
 /// Status of a trace association attempt
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -8,6 +8,9 @@ pub enum AssociationStatus {
     NotComputed,
     /// Association found - contains indices of related traces (can be multiple)
     Found(Vec<usize>),
+    /// Searched, but the search window reaches past the traces loaded so far:
+    /// searched again when more traces are loaded
+    Pending,
     /// Association was searched but no match found within the window
     NotFound,
     /// This trace type does not support associations
@@ -15,9 +18,14 @@ pub enum AssociationStatus {
 }
 
 impl AssociationStatus {
-    /// Returns true if the association has been computed (Found, NotFound, or NotApplicable)
+    /// Returns true if the association is settled (Found, NotFound, or NotApplicable)
     pub fn is_computed(&self) -> bool {
-        !matches!(self, AssociationStatus::NotComputed)
+        !matches!(self, AssociationStatus::NotComputed | AssociationStatus::Pending)
+    }
+
+    /// Returns true if at least one related trace was found
+    pub fn is_found(&self) -> bool {
+        matches!(self, AssociationStatus::Found(_))
     }
 
     /// Returns the first index if found (for backwards compatibility)
@@ -37,12 +45,12 @@ impl AssociationStatus {
     }
 
     /// Add an index to the association
-    /// - If NotComputed or NotFound: becomes Found with single index
+    /// - If NotComputed, Pending or NotFound: becomes Found with single index
     /// - If Found: appends index if not already present
     /// - If NotApplicable: no change (returns false)
     pub fn add_index(&mut self, index: usize) -> bool {
         match self {
-            AssociationStatus::NotComputed | AssociationStatus::NotFound => {
+            AssociationStatus::NotComputed | AssociationStatus::Pending | AssociationStatus::NotFound => {
                 *self = AssociationStatus::Found(vec![index]);
                 true
             }
@@ -65,13 +73,17 @@ impl AssociationStatus {
     }
 }
 
-/// Holds the parent/child relationship for a trace
+/// Holds the relationships of a trace
 #[derive(Debug, Clone, Default)]
 pub struct TraceRelation {
     /// Index of the parent trace (e.g., RRC for a NAS message)
     pub parent: AssociationStatus,
     /// Index of the child trace (e.g., NAS for an RRC message with dedicated NAS)
     pub child: AssociationStatus,
+    /// On a PDSCH: the PUCCH/PUSCH carrying its HARQ ACK
+    pub feedback_at: AssociationStatus,
+    /// On a PUCCH/PUSCH carrying HARQ ACK bits: the PDSCHs it answers
+    pub feedback_for: AssociationStatus,
 }
 
 impl TraceRelation {
@@ -152,7 +164,6 @@ impl TraceRelation {
 
     /// Reset the relation (mark as not computed) - useful when new traces arrive
     pub fn invalidate(&mut self) {
-        self.parent = AssociationStatus::NotComputed;
-        self.child = AssociationStatus::NotComputed;
+        *self = Self::default();
     }
 }

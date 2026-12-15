@@ -2,6 +2,7 @@
 
 use egui;
 use tramex_tools::data::Trace;
+use tramex_tools::interface::cell_state::CellState;
 use tramex_tools::interface::layer::Layers;
 use tramex_tools::interface::parse_config::FileMetadata;
 
@@ -15,6 +16,8 @@ pub struct EventContext<'a> {
     pub layers: &'a Layers,
     /// File metadata (technology, version, etc.)
     pub metadata: &'a FileMetadata,
+    /// Cell / UE configuration (MIB, SIB1, RRC) as of the last processed event
+    pub cell_state: &'a CellState,
 }
 
 /// UI grouping for subscriber panels
@@ -58,6 +61,10 @@ pub trait EventSubscriber: Send {
     /// Called when user navigates to focus on a specific event
     /// This is for UI updates like scrolling, highlighting, etc.
     fn on_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext);
+
+    /// Called when events added earlier gained links (parent, child, HARQ feedback)
+    /// from events added since. Default implementation does nothing.
+    fn on_relations_updated(&mut self, _indices: &[usize], _context: &EventContext) {}
 
     /// Called when all events are cleared
     fn on_events_cleared(&mut self);
@@ -126,6 +133,13 @@ impl EventBus {
     pub fn notify_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext) {
         for subscriber in &mut self.subscribers {
             subscriber.on_event_focused(event, index, context);
+        }
+    }
+
+    /// Notify all subscribers that events added earlier gained links
+    pub fn notify_relations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        for subscriber in &mut self.subscribers {
+            subscriber.on_relations_updated(indices, context);
         }
     }
 

@@ -59,6 +59,15 @@ pub struct FileMetadata {
     /// Downlink numerology; slots per subframe are 2 raised to this value.
     pub dl_mu: Option<u8>,
 
+    /// SSB numerology
+    pub ssb_mu: Option<u8>,
+
+    /// CORESET0 PRBs as (start, length)
+    pub coreset0_prb: Option<(u16, u16)>,
+
+    /// CORESET0 index (MIB `controlResourceSetZero`)
+    pub coreset0_idx: Option<u8>,
+
     /// IO mode (based on the n_layer_ul & n_layer_dl)
     pub io_mode: Option<String>,
 
@@ -134,6 +143,9 @@ impl FileMetadata {
 
                 // Parse dl_mu for N_slots_per_subframe = 2^dl_mu
                 metadata.dl_mu = Self::extract_value(trimmed, "dl_mu=").and_then(|value| value.parse().ok());
+                metadata.ssb_mu = Self::extract_value(trimmed, "ssb_mu=").and_then(|value| value.parse().ok());
+                metadata.coreset0_prb = Self::extract_value(trimmed, "coreset0_prb=").and_then(Self::parse_range);
+                metadata.coreset0_idx = Self::extract_value(trimmed, "coreset0_idx=").and_then(|value| value.parse().ok());
 
                 // Parse IO mode
                 if let Some(dl_layers) = Self::extract_value(trimmed, "n_layer_dl=")
@@ -281,6 +293,15 @@ impl FileMetadata {
             self.dl_mu = Some(dl_mu);
         }
 
+        let as_u8 = |key: &str| cell.get(key).and_then(|v| v.as_u64()).and_then(|v| u8::try_from(v).ok());
+        self.ssb_mu = as_u8("ssb_mu").or(self.ssb_mu);
+        self.coreset0_idx = as_u8("coreset0_idx").or(self.coreset0_idx);
+        self.coreset0_prb = cell
+            .get("coreset0_prb")
+            .and_then(|v| v.as_str())
+            .and_then(Self::parse_range)
+            .or(self.coreset0_prb);
+
         if let (Some(dl_layers), Some(ul_layers)) = (
             cell.get("n_layer_dl").and_then(|v| v.as_u64()),
             cell.get("n_layer_ul").and_then(|v| v.as_u64()),
@@ -357,6 +378,12 @@ impl FileMetadata {
             }
         }
         summary
+    }
+
+    /// Parse a "start:length" range
+    fn parse_range(value: &str) -> Option<(u16, u16)> {
+        let (start, length) = value.split_once(':')?;
+        Some((start.parse().ok()?, length.parse().ok()?))
     }
 
     /// Extract a value from a key=value pair in a string

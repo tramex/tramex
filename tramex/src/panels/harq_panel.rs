@@ -4,7 +4,7 @@
 //! colored by HARQ process number. The focused event arrow is highlighted.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::NAVIGATE_REQUEST_ID;
+use crate::panels::{HfnTracker, NAVIGATE_REQUEST_ID};
 use crate::theme::{ArrowColors, ThemeColors};
 use egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 use tramex_tools::{
@@ -12,7 +12,7 @@ use tramex_tools::{
     errors::TramexError,
     interface::layer::Layer,
     interface::parser::parser_phy::{PHYChannelData, PHYChannelType},
-    interface::types::Direction,
+    interface::types::{Direction, SourceLog},
 };
 
 /// Default maximum number of arrows kept in the buffer
@@ -59,6 +59,9 @@ struct HarqArrow {
     harq: Option<u8>,
     /// Label text displayed on the arrow
     label: String,
+    /// Whether the gNB and the UE logged different HARQ feedback for this
+    /// Merged row
+    feedback_mismatch: bool,
     /// Hyper Frame Number (for frame wrap handling)
     hfn: u32,
     /// System Frame Number
@@ -70,6 +73,63 @@ struct HarqArrow {
 /// Format helper: display Option<u8> as value or "-"
 fn fmt_opt(v: Option<u8>) -> String {
     v.map_or("-".to_string(), |v| v.to_string())
+}
+
+/// A CRC verdict as shown on the arrows
+fn fmt_crc(ok: bool) -> &'static str {
+    if ok { "OK" } else { "KO" }
+}
+
+/// What the UE logged about a row of a merged log: its own row, or the `ue_`
+/// fields of a Merged row. Empty for ordinary logs.
+#[derive(Debug, Default)]
+struct UeView<'a> {
+    /// Whether the row is the UE's own
+    ue_row: bool,
+    /// `ue_crc=` of a Merged row
+    crc: Option<&'a str>,
+    /// `ue_ack=` of a Merged row
+    ack: Option<&'a str>,
+}
+
+impl<'a> UeView<'a> {
+    /// The UE's view of `trace`
+    fn of(trace: &'a Trace) -> Self {
+        let Some(merged) = trace.merged.as_deref() else {
+            return Self::default();
+        };
+        Self {
+            ue_row: merged.node == SourceLog::UE,
+            crc: merged.field("ue_crc"),
+            ack: merged.field("ue_ack"),
+        }
+    }
+
+    /// The UE's DL CRC verdict on a PDSCH whose own row logged `crc`, as
+    /// ` ue_crc=…`, or nothing
+    fn dl_crc(&self, crc: Option<bool>) -> String {
+        let verdict = if self.ue_row {
+            crc.map(fmt_crc)
+        } else {
+            self.crc.map(|crc| fmt_crc(crc == "OK"))
+        };
+        verdict.map_or(String::new(), |verdict| format!(" ue_crc={verdict}"))
+    }
+
+    /// The HARQ feedback of a row that logged `ack`, as `ack=…` from the gNB
+    /// and `ue_ack=…` from the UE, and whether both exist and differ. `None`
+    /// when neither Node logged any.
+    fn feedback(&self, ack: Option<&str>) -> Option<(String, bool)> {
+        if self.ue_row {
+            return ack.map(|ack| (format!("ue_ack={ack}"), false));
+        }
+        match (ack, self.ack) {
+            (Some(gnb), Some(ue)) => Some((format!("ack={gnb} ue_ack={ue}"), gnb != ue)),
+            (Some(gnb), None) => Some((format!("ack={gnb}"), false)),
+            (None, Some(ue)) => Some((format!("ack=- ue_ack={ue}"), false)),
+            (None, None) => None,
+        }
+    }
 }
 
 impl HarqArrow {
@@ -93,6 +153,8 @@ impl HarqArrow {
             return None;
         }
 
+        let ue = UeView::of(trace);
+        let mut feedback_mismatch = false;
         let (harq, label) = match &phy.channel_data {
             PHYChannelData::Pdcch {
                 dci,
@@ -102,9 +164,6 @@ impl HarqArrow {
                 ..
             } => {
                 // Skip PDCCH without harq_process (e.g. DCI 1_0 for SIB)
-                if harq_process.is_none() {
-                    return None;
-                }
                 let label = format!(
                     "{}:{} PDCCH dci={} ndi={} rv_idx={}",
                     phy.frame,
@@ -115,36 +174,42 @@ impl HarqArrow {
                 );
                 (*harq_process, label)
             }
-            PHYChannelData::Pdsch { retx, rv_idx } => {
+            PHYChannelData::Pdsch { retx, rv_idx, crc, .. } => {
                 let label = format!(
-                    "{}:{} PDSCH retx={} rv_idx={}",
+                    "{}:{} PDSCH retx={} rv_idx={}{}",
                     phy.frame,
                     phy.slot,
                     fmt_opt(*retx),
-                    fmt_opt(*rv_idx)
+                    fmt_opt(*rv_idx),
+                    ue.dl_crc(*crc),
                 );
                 (phy.harq, label)
             }
             PHYChannelData::Pusch {
                 retx, rv_idx, crc, ack, ..
             } => {
-                let crc_str = crc.map_or("-", |v| if v { "OK" } else { "KO" });
-                let ack_str = ack.as_deref().unwrap_or("-");
+                // The UL data CRC, apart from the feedback; `ue_crc=` on a UE row
+                let crc_key = if ue.ue_row { "ue_crc" } else { "crc" };
+                let crc_str = crc.map_or("-", fmt_crc);
+                let (feedback, mismatch) = ue.feedback(ack.as_deref()).unwrap_or(("ack=-".to_string(), false));
+                feedback_mismatch = mismatch;
                 let label = format!(
-                    "{}:{} PUSCH retx={} rv_idx={} crc={} ack={}",
+                    "{}:{} PUSCH retx={} rv_idx={} {}={} {}",
                     phy.frame,
                     phy.slot,
                     fmt_opt(*retx),
                     fmt_opt(*rv_idx),
+                    crc_key,
                     crc_str,
-                    ack_str,
+                    feedback,
                 );
                 (phy.harq, label)
             }
             PHYChannelData::Pucch { format, ack, .. } => {
                 // Skip PUCCH without HARQ feedback (SR-only, CSI-only)
-                let ack = ack.as_deref()?;
-                let label = format!("{}:{} PUCCH format={} ack={}", phy.frame, phy.slot, fmt_opt(*format), ack);
+                let (feedback, mismatch) = ue.feedback(ack.as_deref())?;
+                feedback_mismatch = mismatch;
+                let label = format!("{}:{} PUCCH format={} {}", phy.frame, phy.slot, fmt_opt(*format), feedback);
                 (None, label) // No HARQ process on PUCCH
             }
             PHYChannelData::None => return None,
@@ -156,6 +221,7 @@ impl HarqArrow {
             _channel_type: phy.channel_type,
             harq,
             label,
+            feedback_mismatch,
             hfn: 0, // Will be set by HarqPanel during insertion
             frame: phy.frame,
             slot: phy.slot,
@@ -170,9 +236,13 @@ pub struct HarqPanel {
     #[serde(skip)]
     current_index: usize,
 
-    /// PHY trace carrying the focused non-PHY trace, highlighted as related
+    /// Rows highlighted as related to the focused trace (see [`related_rows`])
     #[serde(skip)]
-    related_phy: Option<usize>,
+    related: Vec<usize>,
+
+    /// Row the view is centred on: the focused trace, or the PHY trace carrying it
+    #[serde(skip)]
+    focus_row: usize,
 
     /// Cached arrows
     #[serde(skip)]
@@ -181,13 +251,9 @@ pub struct HarqPanel {
     /// Flag to scroll to current arrow on next frame
     should_scroll: bool,
 
-    /// HFN tracking: (hfn, frame, slot) of the latest event seen
+    /// Hyper-frame numbers of the PHY rows, across SFN wraps
     #[serde(skip)]
-    end_limit: (u32, u16, u8),
-
-    /// Whether we have received any event yet
-    #[serde(skip)]
-    has_first_event: bool,
+    hfn_tracker: HfnTracker,
 
     /// HARQ process id currently used to filter the timeline (None = show all).
     /// Toggled by clicking a HARQ id in the legend.
@@ -209,48 +275,14 @@ impl HarqPanel {
     pub fn new() -> Self {
         Self {
             current_index: 0,
-            related_phy: None,
+            related: Vec::new(),
+            focus_row: 0,
             arrows: Vec::new(),
             should_scroll: false,
-            end_limit: (0, 0, 0),
-            has_first_event: false,
+            hfn_tracker: HfnTracker::default(),
             filter_harq: None,
             max_arrows: DEFAULT_MAX_ARROWS,
         }
-    }
-
-    /// Compute the HFN for a new event, handling frame wraparound (0..1023)
-    fn compute_hfn(&mut self, frame: u16, slot: u8) -> u32 {
-        if !self.has_first_event {
-            self.has_first_event = true;
-            self.end_limit = (0, frame, slot);
-            return 0;
-        }
-
-        let mut hfn = self.end_limit.0;
-        let candidate_pos = (frame, slot);
-        let end_pos = (self.end_limit.1, self.end_limit.2);
-
-        if candidate_pos > end_pos {
-            // Candidate is numerically ahead of end_limit
-            // Check for anti-wrap: frame jumped far ahead → actually from previous HFN
-            let end_frame = self.end_limit.1;
-            if frame > end_frame && (frame - end_frame) > 512 {
-                hfn = hfn.saturating_sub(1);
-            } else {
-                self.end_limit = (hfn, frame, slot);
-            }
-        } else if candidate_pos < end_pos {
-            // Candidate is numerically behind end_limit
-            // Check for wrap: frame went from ~1023 to ~0 → new HFN
-            let end_frame = self.end_limit.1;
-            if frame < end_frame && (end_frame - frame) > 512 {
-                hfn += 1;
-                self.end_limit = (hfn, frame, slot);
-            }
-        }
-
-        hfn
     }
 
     /// Trace index range currently held in the arrow buffer
@@ -296,11 +328,12 @@ impl HarqPanel {
         }
 
         // Recompute HFNs sequentially over the new window
-        self.has_first_event = false;
-        self.end_limit = (0, 0, 0);
-        for arrow in arrows.iter_mut() {
-            arrow.hfn = self.compute_hfn(arrow.frame, arrow.slot);
-        }
+        self.hfn_tracker = HfnTracker::default();
+        arrows.retain_mut(|arrow| {
+            let hfn = self.hfn_tracker.hfn(&all_events[arrow.trace_index]);
+            arrow.hfn = hfn.unwrap_or_default();
+            hfn.is_some()
+        });
         arrows.sort_by_key(|a| (a.hfn, a.frame, a.slot));
 
         self.arrows = arrows;
@@ -353,9 +386,7 @@ impl HarqPanel {
         let mut scroll_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
 
         if self.should_scroll
-            && let Some(pos) = displayed
-                .iter()
-                .position(|a| a.trace_index == self.related_phy.unwrap_or(self.current_index))
+            && let Some(pos) = displayed.iter().position(|a| a.trace_index == self.focus_row)
         {
             let arrow_y = pos as f32 * arrow_height;
             let centered = (arrow_y - scroll_height / 2.0).max(0.0);
@@ -385,7 +416,7 @@ impl HarqPanel {
             for (i, arrow) in displayed.iter().enumerate() {
                 let y = rect.top() + (i as f32 * arrow_height) + arrow_height / 2.0;
                 let is_current = arrow.trace_index == self.current_index;
-                let is_related = !is_current && Some(arrow.trace_index) == self.related_phy;
+                let is_related = !is_current && self.related.contains(&arrow.trace_index);
 
                 // Clickable row: navigate to this trace when clicked
                 let row_rect = Rect::from_min_max(
@@ -454,12 +485,19 @@ impl HarqPanel {
                     Stroke::NONE,
                 ));
 
-                // Label text above arrow
+                // Label text above arrow; a feedback mismatch is marked in the
+                // error color unless the arrow is highlighted
                 let text_pos = Pos2::new((from_x + to_x) / 2.0, y - 10.0);
+                let (label, label_color) = if arrow.feedback_mismatch {
+                    let color = if is_current || is_related { label_color } else { theme.error };
+                    (format!("{} (mismatch)", arrow.label), color)
+                } else {
+                    (arrow.label.clone(), label_color)
+                };
                 painter.text(
                     text_pos,
                     egui::Align2::CENTER_CENTER,
-                    &arrow.label,
+                    label,
                     egui::FontId::proportional(12.0),
                     label_color,
                 );
@@ -535,8 +573,11 @@ impl EventSubscriber for HarqPanel {
                 return;
             }
 
-            // Compute HFN for this arrow using anti-wrap logic
-            arrow.hfn = self.compute_hfn(arrow.frame, arrow.slot);
+            // Rows with no known radio position are not plotted
+            let Some(hfn) = self.hfn_tracker.hfn(event) else {
+                return;
+            };
+            arrow.hfn = hfn;
 
             // Insert sorted by (hfn, frame, slot)
             let key: SfnKey = (arrow.hfn, arrow.frame, arrow.slot);
@@ -559,13 +600,14 @@ impl EventSubscriber for HarqPanel {
         self.current_index = index;
         self.should_scroll = true;
 
-        // For a non-PHY event, the PHY trace carrying it is highlighted as related.
-        self.related_phy = if event.layer == Layer::PHY {
-            None
+        self.related = related_rows(event, index, context.all_events);
+        // A non-PHY event is shown through the PHY trace carrying it
+        let focus_index = if event.layer == Layer::PHY {
+            index
         } else {
-            crate::panels::focus_phy(event, index, context.all_events).map(|(i, _)| i)
+            self.related.first().copied().unwrap_or(index)
         };
-        let focus_index = self.related_phy.unwrap_or(index);
+        self.focus_row = focus_index;
 
         // The buffer only keeps max_arrows entries: navigating outside that window
         // (typically backwards to dropped events) requires regenerating the arrows.
@@ -591,13 +633,21 @@ impl EventSubscriber for HarqPanel {
         }
     }
 
+    fn on_relations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        if indices.contains(&self.current_index)
+            && let Some(event) = context.all_events.get(self.current_index)
+        {
+            self.related = related_rows(event, self.current_index, context.all_events);
+        }
+    }
+
     fn on_events_cleared(&mut self) {
         self.arrows.clear();
         self.current_index = 0;
-        self.related_phy = None;
+        self.related.clear();
+        self.focus_row = 0;
         self.should_scroll = false;
-        self.end_limit = (0, 0, 0);
-        self.has_first_event = false;
+        self.hfn_tracker = HfnTracker::default();
     }
 
     fn set_parameters(&mut self, params: &crate::parameters::Parameters) {
@@ -627,5 +677,140 @@ impl EventSubscriber for HarqPanel {
 impl super::PanelView for HarqPanel {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_harq(ui);
+    }
+}
+
+/// Rows related to `event` (at `index`): for a PHY trace, its HARQ feedback or the
+/// PDSCHs it answers; for any other trace, the PHY trace carrying it
+fn related_rows(event: &Trace, index: usize, events: &[Trace]) -> Vec<usize> {
+    if event.layer != Layer::PHY {
+        return crate::panels::focus_phy(event, index, events)
+            .map(|(row, _)| row)
+            .into_iter()
+            .collect();
+    }
+    let relation = &event.relation;
+    [&relation.feedback_at, &relation.feedback_for]
+        .into_iter()
+        .filter_map(|status| status.get_indices())
+        .flatten()
+        .copied()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::panels::tests::load_merged;
+
+    /// The gNB capture excerpt of the association tests, associated
+    fn capture() -> Vec<Trace> {
+        let mut data = tramex_tools::data::Data {
+            events: crate::panels::tests::load_log(include_str!("../../../tramex-tools/tests/gnb_feedback.log")),
+            ..Default::default()
+        };
+        data.compute_all_associations(&tramex_tools::interface::association::AssociationRules::new());
+        data.events
+    }
+
+    fn index_of(events: &[Trace], header: &str) -> usize {
+        events
+            .iter()
+            .position(|t| t.text.as_ref().is_some_and(|text| text[0].contains(header)))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_pdsch_and_its_feedback_highlight_each_other() {
+        let events = capture();
+        let (pdsch, pucch) = (index_of(&events, "981.10 PDSCH"), index_of(&events, "981.18 PUCCH"));
+        assert_eq!(related_rows(&events[pdsch], pdsch, &events), vec![pucch]);
+        assert_eq!(related_rows(&events[pucch], pucch, &events), vec![pdsch]);
+    }
+
+    #[test]
+    fn a_message_highlights_its_carrier() {
+        let events = capture();
+        let mac = index_of(&events, "LCID:1 len=11 PAD:len=18");
+        assert_eq!(
+            related_rows(&events[mac], mac, &events),
+            vec![index_of(&events, "981.10 PDSCH")]
+        );
+    }
+
+    /// The arrow of the only row of a merged log
+    fn arrow(row: &str) -> HarqArrow {
+        let events = load_merged(row);
+        HarqArrow::from_trace(&events[0], 0).expect("a HARQ arrow")
+    }
+
+    #[test]
+    fn a_merged_row_shows_both_feedbacks_and_marks_a_mismatch() {
+        let arrow = arrow(
+            "GNB line=1 ue_line=4 hfn=0 ue_ack=10 | 10:34:51.305 [PHY] UL 019f 01 479f  203.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11 snr=29.2 epre=-90.3\n",
+        );
+        assert_eq!(arrow.label, "203:19 PUCCH format=1 ack=11 ue_ack=10");
+        assert!(arrow.feedback_mismatch);
+    }
+
+    #[test]
+    fn feedback_the_ue_logged_the_same_is_not_a_mismatch() {
+        let arrow = arrow(
+            "GNB line=1 ue_line=4 hfn=0 | 10:34:51.305 [PHY] UL 019f 01 479f  203.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11 snr=29.2 epre=-90.3\n",
+        );
+        assert_eq!(arrow.label, "203:19 PUCCH format=1 ack=11");
+        assert!(!arrow.feedback_mismatch);
+    }
+
+    #[test]
+    fn a_merged_pdsch_shows_the_ue_dl_crc_verdict() {
+        let arrow = arrow(
+            "GNB line=1 ue_line=4 hfn=0 ue_crc=KO | 10:34:51.342 [PHY] DL 019f 01 479f   208.1 PDSCH: harq=6 prb=0:2 symb=1:13 k1=7 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 retx=0\n",
+        );
+        assert_eq!(arrow.label, "208:1 PDSCH retx=0 rv_idx=0 ue_crc=KO");
+    }
+
+    #[test]
+    fn a_ue_row_shows_its_own_verdict_and_feedback_as_the_ue() {
+        let pdsch = arrow(
+            "UE line=4 hfn=0 | 10:34:51.342 [PHY] DL 019f 00 479f   208.1 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 crc=OK snr=32.5\n",
+        );
+        assert_eq!(pdsch.label, "208:1 PDSCH retx=- rv_idx=0 ue_crc=OK");
+        let pucch = arrow(
+            "UE line=5 hfn=0 | 10:34:51.305 [PHY] UL 019f 00 479f  203.19 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=10\n",
+        );
+        assert_eq!(pucch.label, "203:19 PUCCH format=1 ue_ack=10");
+        let pusch = arrow(
+            "UE line=6 hfn=0 | 10:34:51.349 [PHY] UL 019f 00 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 crc=OK ack=111\n",
+        );
+        assert_eq!(pusch.label, "208:8 PUSCH retx=- rv_idx=0 ue_crc=OK ue_ack=111");
+    }
+
+    #[test]
+    fn an_ordinary_log_row_reads_as_before() {
+        let events = crate::panels::tests::load_log(
+            "10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 cr=0.92 retx=0 crc=FAIL snr=26.2 epre=-90.2 ta=-0.1 ack=111\n\
+             10:34:51.350 [PHY] DL 019f 01 479f   208.9 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 retx=0 crc=OK\n",
+        );
+        let labels: Vec<String> = events
+            .iter()
+            .enumerate()
+            .filter_map(|(index, event)| HarqArrow::from_trace(event, index))
+            .map(|arrow| arrow.label)
+            .collect();
+        assert_eq!(
+            labels,
+            vec!["208:8 PUSCH retx=0 rv_idx=0 crc=KO ack=111", "208:9 PDSCH retx=0 rv_idx=0"]
+        );
+    }
+
+    #[test]
+    fn the_ul_data_crc_stays_apart_from_the_feedback() {
+        let arrow = arrow(
+            "GNB line=1 ue_line=4 hfn=0 ue_ack=101 | 10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 cr=0.92 retx=0 crc=FAIL snr=26.2 epre=-90.2 ta=-0.1 ack=111\n",
+        );
+        assert_eq!(arrow.label, "208:8 PUSCH retx=0 rv_idx=0 crc=KO ack=111 ue_ack=101");
+        assert!(arrow.feedback_mismatch);
     }
 }

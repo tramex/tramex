@@ -1,28 +1,30 @@
 //! Power Panel
 //!
-//! Displays three point graphs sharing the same SFN (System Frame Number) X axis,
-//! built from the uplink measurements reported on PUSCH / PUCCH PHY traces:
-//! EPRE (energy per resource element), TA (timing advance) and CSI.
+//! Displays four point graphs sharing the same SFN (System Frame Number) X axis,
+//! built from the measurements logged on PHY traces by the receiver of each
+//! channel: the gNB on PUSCH / PUCCH, the UE on PDSCH / PDCCH. The metrics are
+//! EPRE (energy per resource element), SNR, TA (timing advance) and CSI.
 //!
 //! Only points are drawn (no lines) since events do not arrive in SFN order.
 //! The X axis shows a window of frames which is re-centered on the focused event.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::NAVIGATE_REQUEST_ID;
 use crate::panels::resources_blocks::ResourceType;
+use crate::panels::{HfnTracker, NAVIGATE_REQUEST_ID};
 use crate::theme::ThemeColors;
 use egui::{self, Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use tramex_tools::{
     data::{AdditionalInfos, Trace},
     errors::TramexError,
-    interface::parser::parser_phy::{PHYChannelData, PHYChannelType, UlMeasurements},
+    interface::parser::parser_phy::{Measurements, PHYChannelType},
+    interface::types::SourceLog,
 };
 
 /// Number of frames per hyper frame
 const FRAMES_PER_HFN: usize = 1024;
 
-/// Number of slots per frame (2 slots/subframe × 10 subframes)
-const SLOTS_PER_FRAME: usize = 20;
+/// Slots per frame until the header gives the numerology (2 slots/subframe × 10 subframes)
+const DEFAULT_SLOTS_PER_FRAME: usize = 20;
 
 /// Default X window size in frames (1 frame = 10ms)
 const DEFAULT_WINDOW_FRAMES: u16 = 10;
@@ -46,11 +48,11 @@ const HOVER_DIST_SQ: f32 = 8.0 * 8.0;
 const TOOLTIP_ANCHOR: PopupAnchor = PopupAnchor::Pointer;
 
 /// Compute the absolute slot index of a (hfn, frame, slot) triplet
-fn global_slot(hfn: u32, frame: u16, slot: u8) -> usize {
-    (hfn as usize * FRAMES_PER_HFN + frame as usize) * SLOTS_PER_FRAME + slot as usize
+fn global_slot(hfn: u32, frame: u16, slot: u8, slots_per_frame: usize) -> usize {
+    (hfn as usize * FRAMES_PER_HFN + frame as usize) * slots_per_frame + slot as usize
 }
 
-/// A measurement sample extracted from a PUSCH / PUCCH trace
+/// A measurement sample extracted from a PUSCH, PUCCH, PDSCH or PDCCH trace
 #[derive(Debug, Clone)]
 struct PowerSample {
     /// Index in the trace list
@@ -59,31 +61,46 @@ struct PowerSample {
     channel_type: PHYChannelType,
     /// Hyper Frame Number (for frame wrap handling)
     hfn: u32,
+    /// Absolute slot index, with the cell's slots per frame
+    slot_index: usize,
     /// System Frame Number
     frame: u16,
     /// Slot number within frame
     slot: u8,
     /// Parsed measurements
-    measurements: UlMeasurements,
+    measurements: Measurements,
 }
 
 impl PowerSample {
-    /// Try to create a sample from a trace (PUSCH / PUCCH with at least one measurement)
+    /// Try to create a sample from a PHY trace with at least one measurement,
+    /// as the receiver of its channel measured it: the gNB for PUSCH / PUCCH,
+    /// the UE for PDSCH / PDCCH. In a merged log, values logged by the sending
+    /// Node are left out, and a Merged downlink row is plotted with the UE's
+    /// `ue_` values.
     fn from_trace(trace: &Trace, index: usize) -> Option<Self> {
         let AdditionalInfos::PHYInfos(phy) = &trace.additional_infos else {
             return None;
         };
-        let measurements = match &phy.channel_data {
-            PHYChannelData::Pusch { measurements, .. } | PHYChannelData::Pucch { measurements, .. } => measurements.clone(),
-            _ => return None,
+        let own = phy.channel_data.measurements()?;
+        let uplink = matches!(phy.channel_type, PHYChannelType::PUSCH | PHYChannelType::PUCCH);
+        let receiver = if uplink { SourceLog::ENB } else { SourceLog::UE };
+        let measurements = match trace.merged.as_deref() {
+            // An ordinary log: each Node logs measurements only for what it receives
+            None => own.clone(),
+            Some(merged) if merged.node == receiver => own.clone(),
+            Some(merged) if merged.counterpart.is_some_and(|(node, _)| node == receiver) => {
+                Measurements::from_fields(|key| merged.field(&format!("ue_{key}")).map(str::to_string))
+            }
+            Some(_) => return None,
         };
-        if measurements == UlMeasurements::default() {
+        if measurements == Measurements::default() {
             return None;
         }
         Some(Self {
             trace_index: index,
             channel_type: phy.channel_type,
             hfn: 0, // Set by PowerPanel during insertion
+            slot_index: 0,
             frame: phy.frame,
             slot: phy.slot,
             measurements,
@@ -92,7 +109,7 @@ impl PowerSample {
 
     /// Absolute slot index of this sample
     fn global_slot(&self) -> usize {
-        global_slot(self.hfn, self.frame, self.slot)
+        self.slot_index
     }
 }
 
@@ -101,6 +118,8 @@ impl PowerSample {
 enum Metric {
     /// Energy Per Resource Element
     Epre,
+    /// Signal-to-Noise Ratio
+    Snr,
     /// Timing Advance
     Ta,
     /// Channel State Information
@@ -109,21 +128,23 @@ enum Metric {
 
 impl Metric {
     /// All metrics, in display order (top to bottom)
-    const ALL: [Metric; 3] = [Metric::Epre, Metric::Ta, Metric::Csi];
+    const ALL: [Metric; 4] = [Metric::Epre, Metric::Snr, Metric::Ta, Metric::Csi];
 
     /// Graph title
     fn title(self) -> &'static str {
         match self {
             Metric::Epre => "EPRE (dB)",
+            Metric::Snr => "SNR (dB)",
             Metric::Ta => "Timing Advance (µs)",
             Metric::Csi => "CSI",
         }
     }
 
     /// Extract the metric value from measurements
-    fn value(self, m: &UlMeasurements) -> Option<f64> {
+    fn value(self, m: &Measurements) -> Option<f64> {
         match self {
             Metric::Epre => m.epre.map(f64::from),
+            Metric::Snr => m.snr.map(f64::from),
             Metric::Ta => m.ta.map(f64::from),
             Metric::Csi => m.csi.map(f64::from),
         }
@@ -132,7 +153,7 @@ impl Metric {
     /// Minimum Y span so that flat data is not zoomed into noise
     fn min_span(self) -> f64 {
         match self {
-            Metric::Epre => 2.0,
+            Metric::Epre | Metric::Snr => 2.0,
             Metric::Ta => 1.0,
             Metric::Csi => 2.0,
         }
@@ -141,13 +162,18 @@ impl Metric {
     /// Format a value for axis labels / tooltips
     fn format(self, v: f64) -> String {
         match self {
-            Metric::Epre | Metric::Ta => format!("{v:.1}"),
+            Metric::Epre | Metric::Snr | Metric::Ta => format!("{v:.1}"),
             Metric::Csi => format!("{v:.0}"),
         }
     }
 }
 
-/// Power Panel — EPRE / TA / CSI point graphs over SFN
+/// Default of a channel toggle: shown
+fn shown() -> bool {
+    true
+}
+
+/// Power Panel — EPRE / SNR / TA / CSI point graphs over SFN
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct PowerPanel {
     /// Samples, sorted by absolute slot index
@@ -167,17 +193,25 @@ pub struct PowerPanel {
     /// Show PUCCH samples
     show_pucch: bool,
 
+    /// Show PDSCH samples
+    #[serde(default = "shown")]
+    show_pdsch: bool,
+
+    /// Show PDCCH samples
+    #[serde(default = "shown")]
+    show_pdcch: bool,
+
     /// Currently focused trace index (for highlight)
     #[serde(skip)]
     focused_trace_index: Option<usize>,
 
-    /// HFN tracking: (hfn, frame, slot) of the latest event seen
+    /// Hyper-frame numbers of the PHY rows, across SFN wraps
     #[serde(skip)]
-    end_limit: (u32, u16, u8),
+    hfn_tracker: HfnTracker,
 
-    /// Whether we have received any event yet
+    /// Slots per frame of the cell, from its numerology
     #[serde(skip)]
-    has_first_event: bool,
+    slots_per_frame: usize,
 
     /// Sub-slot drag remainder, so slow drags still pan
     #[serde(skip)]
@@ -199,55 +233,32 @@ impl PowerPanel {
             window_frames: DEFAULT_WINDOW_FRAMES,
             show_pusch: true,
             show_pucch: true,
+            show_pdsch: true,
+            show_pdcch: true,
             focused_trace_index: None,
-            end_limit: (0, 0, 0),
-            has_first_event: false,
+            hfn_tracker: HfnTracker::default(),
+            slots_per_frame: DEFAULT_SLOTS_PER_FRAME,
             drag_remainder: 0.0,
         }
     }
 
     /// Total number of slots in the display window
     fn window_total_slots(&self) -> usize {
-        self.window_frames.max(1) as usize * SLOTS_PER_FRAME
+        self.window_frames.max(1) as usize * self.slots_per_frame
     }
 
-    /// Compute the HFN for a new event, handling frame wraparound (0..1023)
-    fn compute_hfn(&mut self, frame: u16, slot: u8) -> u32 {
-        if !self.has_first_event {
-            self.has_first_event = true;
-            self.end_limit = (0, frame, slot);
-            return 0;
+    /// HFN of the focused PHY row `trace` (index `trace_index`) at `frame`: its
+    /// sample's when it has one, otherwise as [`crate::panels::focus_hfn`] finds it
+    fn hfn_for(&self, trace: &Trace, trace_index: usize, frame: u16) -> u32 {
+        if let Some(sample) = self.samples.iter().find(|s| s.trace_index == trace_index) {
+            return sample.hfn;
         }
-
-        let mut hfn = self.end_limit.0;
-        let candidate_pos = (frame, slot);
-        let end_pos = (self.end_limit.1, self.end_limit.2);
-        let end_frame = self.end_limit.1;
-
-        if candidate_pos > end_pos {
-            // Numerically ahead: either newer, or from the previous HFN (anti-wrap)
-            if frame > end_frame && (frame - end_frame) > 512 {
-                hfn = hfn.saturating_sub(1);
-            } else {
-                self.end_limit = (hfn, frame, slot);
-            }
-        } else if candidate_pos < end_pos && frame < end_frame && (end_frame - frame) > 512 {
-            // Frame wrapped around (e.g. 1023 -> 0): new HFN
-            hfn += 1;
-            self.end_limit = (hfn, frame, slot);
-        }
-
-        hfn
-    }
-
-    /// Best-effort HFN for a focused PHY event that may not be a sample itself
-    fn hfn_for(&self, trace_index: usize, frame: u16, slot: u8) -> u32 {
-        self.samples
+        let nearest = self
+            .samples
             .iter()
-            .find(|s| s.trace_index == trace_index)
-            .or_else(|| self.samples.iter().find(|s| s.frame == frame && s.slot == slot))
-            .or_else(|| self.samples.iter().min_by_key(|s| s.trace_index.abs_diff(trace_index)))
-            .map_or(self.end_limit.0, |s| s.hfn)
+            .min_by_key(|s| s.trace_index.abs_diff(trace_index))
+            .map(|s| (s.hfn, s.frame));
+        crate::panels::focus_hfn(trace, frame, nearest).unwrap_or(self.hfn_tracker.latest().0)
     }
 
     /// Center the X window on an absolute slot index
@@ -264,6 +275,8 @@ impl PowerPanel {
     fn channel_color(channel: PHYChannelType, is_dark: bool) -> Color32 {
         match channel {
             PHYChannelType::PUCCH => ResourceType::Pucch.color(is_dark),
+            PHYChannelType::PDSCH => ResourceType::Pdsch.color(is_dark),
+            PHYChannelType::PDCCH => ResourceType::Pdcch.color(is_dark),
             _ => ResourceType::Pusch.color(is_dark),
         }
     }
@@ -273,6 +286,8 @@ impl PowerPanel {
         match sample.channel_type {
             PHYChannelType::PUSCH => self.show_pusch,
             PHYChannelType::PUCCH => self.show_pucch,
+            PHYChannelType::PDSCH => self.show_pdsch,
+            PHYChannelType::PDCCH => self.show_pdcch,
             _ => false,
         }
     }
@@ -286,12 +301,12 @@ impl PowerPanel {
 
             ui.separator();
 
-            let spf = SLOTS_PER_FRAME as isize;
+            let spf = self.slots_per_frame as isize;
             if ui.button("◀◀").clicked() {
                 self.shift_slots(-spf);
             }
-            let sf = self.start_slot / SLOTS_PER_FRAME % FRAMES_PER_HFN;
-            let ef = (self.start_slot + self.window_total_slots() - 1) / SLOTS_PER_FRAME % FRAMES_PER_HFN;
+            let sf = self.start_slot / self.slots_per_frame % FRAMES_PER_HFN;
+            let ef = (self.start_slot + self.window_total_slots() - 1) / self.slots_per_frame % FRAMES_PER_HFN;
             ui.label(format!("Frames {}-{}", sf, ef));
             if ui.button("▶▶").clicked() {
                 self.shift_slots(spf);
@@ -302,6 +317,8 @@ impl PowerPanel {
             for (label, rt, flag) in [
                 ("PUSCH", ResourceType::Pusch, &mut self.show_pusch),
                 ("PUCCH", ResourceType::Pucch, &mut self.show_pucch),
+                ("PDSCH", ResourceType::Pdsch, &mut self.show_pdsch),
+                ("PDCCH", ResourceType::Pdcch, &mut self.show_pdcch),
             ] {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
                 let color = if *flag {
@@ -315,15 +332,18 @@ impl PowerPanel {
         });
     }
 
-    /// Draw the three graphs
+    /// Draw the graphs, one per metric
     fn draw_power(&mut self, ui: &mut egui::Ui) {
         self.draw_controls(ui);
         ui.separator();
+        let spf = self.slots_per_frame;
 
         let theme = ThemeColors::get(ui);
         let is_dark = ui.visuals().dark_mode;
         let available = ui.available_size();
-        if available.x < Y_LABEL_WIDTH + 40.0 || available.y < X_LABEL_HEIGHT + 3.0 * (GRAPH_TITLE_HEIGHT + 20.0) {
+        if available.x < Y_LABEL_WIDTH + 40.0
+            || available.y < X_LABEL_HEIGHT + Metric::ALL.len() as f32 * (GRAPH_TITLE_HEIGHT + 20.0)
+        {
             return;
         }
 
@@ -364,8 +384,8 @@ impl PowerPanel {
             .map(|s| x_of(s.global_slot()));
 
         // Frame boundaries within the window, shared by every graph and the X axis
-        let first_boundary = start_slot.div_ceil(SLOTS_PER_FRAME) * SLOTS_PER_FRAME;
-        let boundaries: Vec<usize> = (first_boundary..end_slot).step_by(SLOTS_PER_FRAME).collect();
+        let first_boundary = start_slot.div_ceil(spf) * spf;
+        let boundaries: Vec<usize> = (first_boundary..end_slot).step_by(spf).collect();
 
         let pointer_pos = response.hover_pos();
         let mut hovered: Option<(&PowerSample, Metric)> = None;
@@ -390,7 +410,7 @@ impl PowerPanel {
             // Vertical frame boundaries
             for &g in &boundaries {
                 let x = x_of(g);
-                let is_hfn_boundary = (g / SLOTS_PER_FRAME).is_multiple_of(FRAMES_PER_HFN);
+                let is_hfn_boundary = (g / spf).is_multiple_of(FRAMES_PER_HFN);
                 let color = if is_hfn_boundary {
                     theme.line_strong
                 } else {
@@ -479,7 +499,7 @@ impl PowerPanel {
         let step = boundaries.len().div_ceil(max_labels).max(1);
         let label_y = plots_bottom + X_LABEL_HEIGHT / 2.0;
         for &g in boundaries.iter().step_by(step) {
-            let frame = g / SLOTS_PER_FRAME % FRAMES_PER_HFN;
+            let frame = g / spf % FRAMES_PER_HFN;
             painter.text(
                 Pos2::new(x_of(g), label_y),
                 egui::Align2::CENTER_CENTER,
@@ -501,6 +521,8 @@ impl PowerPanel {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             let channel = match sample.channel_type {
                 PHYChannelType::PUCCH => "PUCCH",
+                PHYChannelType::PDSCH => "PDSCH",
+                PHYChannelType::PDCCH => "PDCCH",
                 _ => "PUSCH",
             };
             let m = &sample.measurements;
@@ -548,13 +570,28 @@ impl EventSubscriber for PowerPanel {
         PanelGroup::Radio
     }
 
-    fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
+    fn on_metadata_changed(&mut self, metadata: &tramex_tools::interface::parse_config::FileMetadata) {
+        self.slots_per_frame = metadata
+            .dl_mu
+            .and_then(|mu| 10usize.checked_shl(u32::from(mu))) // 10 subframes of 2**dl_mu slots
+            .unwrap_or(DEFAULT_SLOTS_PER_FRAME);
+        let spf = self.slots_per_frame;
+        for sample in &mut self.samples {
+            sample.slot_index = global_slot(sample.hfn, sample.frame, sample.slot, spf);
+        }
+        self.samples.sort_by_key(PowerSample::global_slot);
+    }
 
     fn on_event_added(&mut self, event: &Trace, index: usize, _context: &EventContext) {
         let Some(mut sample) = PowerSample::from_trace(event, index) else {
             return;
         };
-        sample.hfn = self.compute_hfn(sample.frame, sample.slot);
+        // Rows with no known radio position are not plotted
+        let Some(hfn) = self.hfn_tracker.hfn(event) else {
+            return;
+        };
+        sample.hfn = hfn;
+        sample.slot_index = global_slot(hfn, sample.frame, sample.slot, self.slots_per_frame);
         let key = sample.global_slot();
         let pos = self.samples.partition_point(|s| s.global_slot() <= key);
         self.samples.insert(pos, sample);
@@ -569,7 +606,12 @@ impl EventSubscriber for PowerPanel {
         let target = match crate::panels::focus_phy(event, index, context.all_events) {
             Some((phy_idx, phy)) => {
                 self.focused_trace_index = Some(phy_idx);
-                Some(global_slot(self.hfn_for(phy_idx, phy.frame, phy.slot), phy.frame, phy.slot))
+                Some(global_slot(
+                    self.hfn_for(context.all_events.get(phy_idx).unwrap_or(event), phy_idx, phy.frame),
+                    phy.frame,
+                    phy.slot,
+                    self.slots_per_frame,
+                ))
             }
             None => self
                 .samples
@@ -586,8 +628,7 @@ impl EventSubscriber for PowerPanel {
         self.samples.clear();
         self.start_slot = 0;
         self.focused_trace_index = None;
-        self.end_limit = (0, 0, 0);
-        self.has_first_event = false;
+        self.hfn_tracker = HfnTracker::default();
         self.drag_remainder = 0.0;
     }
 
@@ -609,5 +650,127 @@ impl EventSubscriber for PowerPanel {
 impl super::PanelView for PowerPanel {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_power(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::panels::tests::load_merged;
+
+    /// EPRE of the samples taken from the rows of a merged log
+    fn epres(rows: &str) -> Vec<Option<f32>> {
+        load_merged(rows)
+            .iter()
+            .enumerate()
+            .filter_map(|(index, event)| PowerSample::from_trace(event, index))
+            .map(|sample| sample.measurements.epre)
+            .collect()
+    }
+
+    #[test]
+    fn each_channel_is_plotted_as_its_receiver_measured_it() {
+        let epres = epres(
+            "GNB line=1 ue_line=4 hfn=0 ue_epre=-70.0 | 10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 cr=0.92 retx=0 crc=OK snr=26.2 epre=-90.2 ta=-0.1
+\
+             UE line=5 hfn=0 | 10:34:51.350 [PHY] UL 019f 00 479f   208.9 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=1 epre=-60.0
+\
+             UE line=6 hfn=0 | 10:34:51.351 [PHY] DL 019f 00 479f   209.1 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 crc=OK snr=32.5 epre=-85.7
+\
+             GNB line=2 ue_line=7 hfn=0 ue_crc=OK ue_epre=-84.0 | 10:34:51.352 [PHY] DL 019f 01 479f   209.2 PDSCH: harq=7 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 retx=0
+\
+             GNB line=3 | 10:34:51.353 [PHY] DL 019f 01 479f   209.3 PDSCH: harq=8 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 retx=0
+\
+             UE line=8 hfn=0 | 10:34:51.354 [PHY] DL 019f 00 479f   209.4 PDCCH: ss_id=2 cce_index=6 al=2 dci=1_1 epre=-80.5
+",
+        );
+        assert_eq!(epres, vec![Some(-90.2), Some(-85.7), Some(-84.0), Some(-80.5)]);
+    }
+
+    #[test]
+    fn snr_is_plotted_as_the_receiver_measured_it() {
+        let snrs: Vec<Option<f64>> = load_merged(
+            "GNB line=1 ue_line=4 hfn=0 | 10:34:51.349 [PHY] UL 019f 01 479f   208.8 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 crc=OK snr=26.2 epre=-90.2 ta=-0.1\n\
+             UE line=6 hfn=0 | 10:34:51.351 [PHY] DL 019f 00 479f   209.1 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 crc=OK snr=32.5 epre=-85.7\n\
+             GNB line=2 ue_line=7 hfn=0 ue_crc=OK ue_snr=31.0 ue_epre=-84.0 | 10:34:51.352 [PHY] DL 019f 01 479f   209.2 PDSCH: harq=7 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 retx=0\n",
+        )
+        .iter()
+        .enumerate()
+        .filter_map(|(index, event)| PowerSample::from_trace(event, index))
+        .map(|sample| Metric::Snr.value(&sample.measurements))
+        .collect();
+        assert_eq!(snrs, vec![Some(26.2_f32.into()), Some(32.5_f32.into()), Some(31.0)]);
+    }
+
+    #[test]
+    fn an_ordinary_ue_log_plots_what_the_ue_received() {
+        let events = crate::panels::tests::load_log(
+            "10:34:51.351 [PHY] DL 019f 00 479f   209.1 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 crc=OK snr=32.5 epre=-85.7
+",
+        );
+        let sample = PowerSample::from_trace(&events[0], 0).expect("a sample");
+        assert_eq!(
+            (sample.channel_type, sample.measurements.epre),
+            (PHYChannelType::PDSCH, Some(-85.7))
+        );
+    }
+
+    /// Slot the window centres on after the rows of `log` are added and row
+    /// `focused` is focused
+    fn centre_after_focus(events: &[Trace], focused: usize) -> usize {
+        use tramex_tools::interface::layer::Layers;
+        use tramex_tools::interface::parse_config::FileMetadata;
+        let (layers, metadata) = (Layers::all_debug(), FileMetadata::default());
+        let cell_state = tramex_tools::interface::cell_state::CellState::default();
+        let context = |current_index| EventContext {
+            all_events: events,
+            current_index,
+            layers: &layers,
+            metadata: &metadata,
+            cell_state: &cell_state,
+        };
+        let mut panel = PowerPanel::new();
+        for (index, event) in events.iter().enumerate() {
+            panel.on_event_added(event, index, &context(index));
+        }
+        panel.on_event_focused(&events[focused], focused, &context(focused));
+        panel.start_slot + panel.window_total_slots() / 2
+    }
+
+    /// A row of an ordinary gNB log at `frame`.`slot`: a PUSCH with an EPRE, or
+    /// a PDSCH, which has no power sample
+    fn row(channel: &str, frame: u16, slot: u8) -> String {
+        match channel {
+            "PUSCH" => format!(
+                "10:00:00.000 [PHY] UL 0001 01 4601 {frame:4}.{slot} PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 crc=OK epre=-90.0\n"
+            ),
+            _ => format!("10:00:00.000 [PHY] DL 0001 01 4601 {frame:4}.{slot} PDSCH: harq=0 prb=0:2 symb=1:13\n"),
+        }
+    }
+
+    #[test]
+    fn a_focused_row_without_a_sample_is_centred_in_its_own_hfn() {
+        // 100.5 has a sample in HFN 0, then the SFN wraps and a PDSCH at 100.5 comes in HFN 1
+        let log: String = [
+            row("PUSCH", 100, 5),
+            row("PUSCH", 600, 0),
+            row("PUSCH", 1023, 0),
+            row("PUSCH", 0, 0),
+            row("PUSCH", 99, 0),
+            row("PDSCH", 100, 5),
+        ]
+        .concat();
+        let events = crate::panels::tests::load_log(&log);
+        assert_eq!(centre_after_focus(&events, 5), (1024 + 100) * 20 + 5);
+    }
+
+    #[test]
+    fn a_focused_merged_row_is_centred_in_its_own_hfn() {
+        let events = load_merged(
+            "GNB line=1 hfn=0 | 10:00:00.000 [PHY] UL 0001 01 4601  100.5 PUSCH: harq=0 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 crc=OK epre=-90.0\n\
+             GNB line=2 hfn=2 | 10:00:20.480 [PHY] DL 0001 01 4601  100.5 PDSCH: harq=0 prb=0:2 symb=1:13\n",
+        );
+        assert_eq!(centre_after_focus(&events, 1), (2 * 1024 + 100) * 20 + 5);
     }
 }

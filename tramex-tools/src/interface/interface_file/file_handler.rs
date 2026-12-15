@@ -11,7 +11,8 @@ use std::path::PathBuf;
 //use std::collections::HashMap;
 
 use super::file_index::FileIndex;
-use super::utils_file::parse_one_block;
+use super::merged::{self, MergedRow};
+use super::utils_file::{parse_block, parse_one_block};
 
 /// The default number of log processed by batch
 /// Number of events parsed per batch
@@ -46,6 +47,9 @@ pub struct File {
 
     /// Current logical index in the file index
     pub current_log_index: usize,
+
+    /// Rows of a merged log, read from their prefixes (`None` for ordinary logs)
+    merged: Option<Result<Vec<MergedRow>, TramexError>>,
 }
 
 impl Default for File {
@@ -60,6 +64,7 @@ impl Default for File {
             index: None,
             //parsed_cache: HashMap::new(),
             current_log_index: 0,
+            merged: None,
         }
     }
 }
@@ -68,6 +73,9 @@ impl InterfaceTrait for File {
     fn get_more_data(&mut self, _layer_list: Layers, data: &mut Data) -> Result<(), Vec<TramexError>> {
         if self.full_read {
             return Ok(());
+        }
+        if let Some(rows) = self.merged.take() {
+            return self.read_merged(rows, data);
         }
 
         // Parse metadata on first call and build index
@@ -91,34 +99,9 @@ impl InterfaceTrait for File {
         // Use old batch processing for now (will be optimized later)
         let (mut traces, err_processed) = self.process();
 
-        // Infer technology from RRC canal name if metadata is Unknown
-        if data.metadata.technology == Technology::Unknown {
-            for trace in &traces {
-                if let AdditionalInfos::RRCInfos(infos) = &trace.additional_infos {
-                    if infos.canal.ends_with("-NR") {
-                        data.metadata.technology = Technology::NR;
-                    } else {
-                        data.metadata.technology = Technology::LTE;
-                    }
-                    break; // Only need to check the first RRC trace
-                }
-            }
-        }
-
+        infer_technology(&traces, data);
         data.events.append(&mut traces);
-        if !err_processed.is_empty() {
-            let filtered: Vec<TramexError> = err_processed
-                .iter()
-                .filter(|tmx_err| !matches!(tmx_err.get_code(), ErrorCode::EndOfFile))
-                .filter(|tmx_err| !matches!(tmx_err.get_code(), ErrorCode::ParsingLayerNotImplemented))
-                .cloned()
-                .collect();
-            // Only return Err if there are real errors remaining
-            if !filtered.is_empty() {
-                return Err(filtered);
-            }
-        }
-        Ok(())
+        errors_to_report(err_processed)
     }
 
     fn close(&mut self) -> Result<(), TramexError> {
@@ -138,12 +121,49 @@ impl InterfaceTrait for File {
     }
 }
 
+/// Infer the technology from the first RRC canal name if the metadata did not give it
+fn infer_technology(traces: &[Trace], data: &mut Data) {
+    if data.metadata.technology != Technology::Unknown {
+        return;
+    }
+    if let Some(infos) = traces.iter().find_map(|trace| match &trace.additional_infos {
+        AdditionalInfos::RRCInfos(infos) => Some(infos),
+        _ => None,
+    }) {
+        data.metadata.technology = if infos.canal.ends_with("-NR") {
+            Technology::NR
+        } else {
+            Technology::LTE
+        };
+    }
+}
+
+/// Drop the end-of-file and unimplemented-layer errors; fail only on the rest
+///
+/// # Errors
+///
+/// Returns the remaining errors, if any
+fn errors_to_report(errors: Vec<TramexError>) -> Result<(), Vec<TramexError>> {
+    let filtered: Vec<TramexError> = errors
+        .into_iter()
+        .filter(|tmx_err| {
+            !matches!(
+                tmx_err.get_code(),
+                ErrorCode::EndOfFile | ErrorCode::ParsingLayerNotImplemented
+            )
+        })
+        .collect();
+    if filtered.is_empty() { Ok(()) } else { Err(filtered) }
+}
+
 impl File {
     /// Create a new file.
     pub fn new(file_path: PathBuf, file_content: String) -> Self {
+        let mut lines: Vec<String> = file_content.lines().map(|x| x.to_string()).collect();
+        let merged = merged::is_merged(&lines).then(|| merged::strip_prefixes(&mut lines));
         Self {
             file_path,
-            file_content: file_content.lines().map(|x| x.to_string()).collect(),
+            file_content: lines,
             full_read: false,
             nb_read: BATCH_SIZE,
             index_line: 0,
@@ -151,22 +171,43 @@ impl File {
             index: None,
             //parsed_cache: HashMap::new(),
             current_log_index: 0,
+            merged,
         }
     }
 
     /// set file mode using a path and content
     pub fn new_file_content(file_path: PathBuf, file_content: String) -> Self {
-        Self {
-            file_path,
-            file_content: file_content.lines().map(|x| x.to_string()).collect(),
-            full_read: false,
-            nb_read: BATCH_SIZE,
-            index_line: 0,
-            available: true,
-            index: None,
-            //parsed_cache: HashMap::new(),
-            current_log_index: 0,
+        Self::new(file_path, file_content)
+    }
+
+    /// Read a whole merged log in one batch: every row keeps its Node and original line
+    ///
+    /// # Errors
+    ///
+    /// Fails when the prefixes are invalid or a row cannot be parsed
+    fn read_merged(&mut self, rows: Result<Vec<MergedRow>, TramexError>, data: &mut Data) -> Result<(), Vec<TramexError>> {
+        self.full_read = true;
+        let rows = rows.map_err(|err| vec![err])?;
+        data.metadata = FileMetadata::parse_from_lines(&self.file_content);
+        let ranges: Vec<_> = rows.iter().map(|row| row.lines.clone()).collect();
+        let index = FileIndex::from_ranges(&self.file_content, &ranges, true);
+        self.current_log_index = index.total_count;
+        self.index = Some(index);
+
+        let mut traces = Vec::with_capacity(rows.len());
+        let mut errors = Vec::new();
+        for row in rows {
+            match parse_block(&self.file_content[row.lines.clone()], row.lines.start, true) {
+                Ok(mut trace) => {
+                    trace.merged = Some(Box::new(row.context));
+                    traces.push(trace);
+                }
+                Err(err) => errors.push(err),
+            }
         }
+        infer_technology(&traces, data);
+        data.events.append(&mut traces);
+        errors_to_report(errors)
     }
 
     /// To update the number of log to read per batch

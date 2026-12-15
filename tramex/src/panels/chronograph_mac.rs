@@ -10,7 +10,10 @@ use std::collections::BTreeSet;
 use tramex_tools::{
     data::Trace,
     errors::TramexError,
-    interface::{association::ASSOCIATION_LOOKBACK_WINDOW, layer::Layer, types::Direction},
+    interface::{
+        layer::Layer,
+        types::{Direction, SourceLog},
+    },
 };
 
 /// Hardware element in the chronograph (only UE and BST for MAC/RLC/PDCP)
@@ -45,7 +48,10 @@ struct MessageArrow {
 impl MessageArrow {
     /// Determine arrow direction based on layer and direction
     fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
-        // Only handle MAC, RLC, and PDCP layers
+        // Only handle MAC, RLC, and PDCP layers, as logged by the UE or the gNB
+        if crate::panels::logged_by(trace) == SourceLog::MME {
+            return None;
+        }
         let layer = match &trace.layer {
             Layer::MAC | Layer::RLC | Layer::PDCP => trace.layer.clone(),
             _ => return None,
@@ -610,23 +616,19 @@ impl EventSubscriber for ChronographMac {
     }
     fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
 
-    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
-        // Late associations: a DL trace at the end of a batch only gets its PHY
-        // parent once the next batch is processed. Refresh recent arrows that are
-        // still missing their carrier's frame:slot.
-        for arrow in self
-            .arrows
-            .iter_mut()
-            .rev()
-            .take_while(|a| a.trace_index + ASSOCIATION_LOOKBACK_WINDOW >= index)
-        {
-            if arrow.frame_slot.is_none()
-                && let Some(t) = context.all_events.get(arrow.trace_index)
+    fn on_relations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        // A trace loaded at the end of a batch can get its PHY carrier with a later
+        // batch: show the carrier's frame:slot on its arrow
+        for &index in indices {
+            if let Some(position) = self.arrows.iter().rposition(|arrow| arrow.trace_index == index)
+                && let Some(trace) = context.all_events.get(index)
             {
-                arrow.frame_slot = crate::panels::phy_frame_slot(t, context.all_events);
+                self.arrows[position].frame_slot = crate::panels::phy_frame_slot(trace, context.all_events);
             }
         }
+    }
 
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // When a new event is added, create an arrow for it
         if let Some(arrow) = MessageArrow::from_trace(event, index, context.all_events) {
             // Check if arrow already exists (avoid duplicates when changing filters)
@@ -736,5 +738,30 @@ impl EventSubscriber for ChronographMac {
 impl super::PanelView for ChronographMac {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.draw_chronograph(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+    use crate::panels::tests::load_merged;
+
+    #[test]
+    fn radio_rows_come_from_the_ue_or_the_gnb_never_the_core() {
+        let events = load_merged(
+            "UE line=370 | 10:34:51.042 [MAC] UL 0001 00 LCID:52 len=6 PAD:len=1\n\
+             GNB line=371 | 10:34:51.043 [MAC] DL 0001 01 019f  LCID:1 len=30\n\
+             MME line=372 | 10:34:51.044 [MAC] DL 0001 01 019f  LCID:1 len=30\n",
+        );
+        let endpoints: Vec<Option<(Hardware, Hardware)>> = events
+            .iter()
+            .enumerate()
+            .map(|(index, event)| MessageArrow::from_trace(event, index, &events).map(|arrow| (arrow.from, arrow.to)))
+            .collect();
+        assert_eq!(
+            endpoints,
+            vec![Some((Hardware::UE, Hardware::BST)), Some((Hardware::BST, Hardware::UE)), None]
+        );
     }
 }

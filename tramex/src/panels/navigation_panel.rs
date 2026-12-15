@@ -170,7 +170,7 @@ impl NavigationPanel {
                 }
             } else {
                 // Show as clickable label
-                let label = egui::RichText::new(format!("{}", current_display))
+                let label = egui::RichText::new(current_display.to_string())
                     .color(colors.accent)
                     .strong()
                     .underline();
@@ -178,7 +178,7 @@ impl NavigationPanel {
                 if response.on_hover_text("Click to jump to event").clicked() {
                     self.editing_index = true;
                     self.just_entered_edit = true;
-                    self.index_edit_buf = format!("{}", current_display);
+                    self.index_edit_buf = current_display.to_string();
                 }
             }
 

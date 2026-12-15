@@ -32,6 +32,12 @@ pub enum PHYChannelData {
     Pdcch {
         /// DCI format (e.g. "0_1", "1_1")
         dci: String,
+        /// Search space id (3GPP `searchSpaceId`; 0 = CORESET0 / SIB1 scheduling)
+        ss_id: Option<u8>,
+        /// First CCE of the PDCCH
+        cce_index: Option<u16>,
+        /// Aggregation level (number of CCEs)
+        al: Option<u8>,
         /// HARQ process number
         harq_process: Option<u8>,
         /// New Data Indicator
@@ -40,13 +46,22 @@ pub enum PHYChannelData {
         rv_idx: Option<u8>,
         /// HARQ feedback timing (DCI 1_1 only)
         harq_feedback_timing: Option<u8>,
+        /// Signal measurements, when the receiving UE logs any
+        measurements: Measurements,
     },
     /// PDSCH downlink shared channel data
     Pdsch {
+        /// Slots from this PDSCH to the slot of its HARQ feedback
+        k1: Option<u8>,
         /// Retransmission count
         retx: Option<u8>,
         /// Redundancy version index
         rv_idx: Option<u8>,
+        /// CRC result the UE logged for the transport block (true = OK, false =
+        /// KO/FAIL/...); the gNB does not log one
+        crc: Option<bool>,
+        /// Signal measurements, when the receiving UE logs any
+        measurements: Measurements,
     },
     /// PUSCH uplink shared channel data
     Pusch {
@@ -58,8 +73,8 @@ pub enum PHYChannelData {
         crc: Option<bool>,
         /// Raw HARQ-ACK bit string multiplexed on PUSCH (e.g. "1", "11", "101")
         ack: Option<String>,
-        /// Uplink power / timing / CSI measurements
-        measurements: UlMeasurements,
+        /// Signal measurements the receiving gNB logs
+        measurements: Measurements,
     },
     /// PUCCH uplink control channel data
     Pucch {
@@ -67,18 +82,21 @@ pub enum PHYChannelData {
         format: Option<u8>,
         /// Raw HARQ-ACK bit string (e.g. "1", "11", "101")
         ack: Option<String>,
-        /// Uplink power / timing / CSI measurements
-        measurements: UlMeasurements,
+        /// Signal measurements the receiving gNB logs
+        measurements: Measurements,
     },
     /// No channel-specific data
     None,
 }
 
-/// Uplink measurements reported by the gNB on PUSCH / PUCCH traces
+/// Signal measurements logged on a PHY trace: by the gNB on what it receives
+/// (PUSCH, PUCCH), by the UE on what it receives (PDSCH, PDCCH)
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct UlMeasurements {
+pub struct Measurements {
     /// Energy Per Resource Element (dB)
     pub epre: Option<f32>,
+    /// Signal-to-Noise Ratio (dB)
+    pub snr: Option<f32>,
     /// Timing Advance (µs)
     pub ta: Option<f32>,
     /// Channel State Information, decoded from its binary representation
@@ -91,6 +109,10 @@ pub struct UlMeasurements {
 pub struct PHYInfos {
     /// Direction (UL or DL)
     pub direction: Direction,
+    /// Cell the trace was logged on
+    pub cell: Option<u64>,
+    /// RNTI of the UE the trace is for
+    pub rnti: Option<u64>,
     /// Channel type (PDSCH, PUSCH, etc.)
     pub channel_type: PHYChannelType,
     /// Frame number
@@ -191,6 +213,7 @@ impl FileParser for PHYParser {
             text: Some(text),
             binary,
             relation: TraceRelation::default(),
+            merged: None,
         };
         Ok(trace)
     }
@@ -257,8 +280,11 @@ pub fn parse_phy_lines(lines: &[String], direction: Direction) -> Option<PHYInfo
         _ => PHYChannelData::None,
     };
 
+    let (cell, rnti) = parse_cell_rnti(first_line);
     Some(PHYInfos {
         direction,
+        cell,
+        rnti,
         channel_type,
         frame,
         slot,
@@ -319,6 +345,8 @@ impl LayerParser for PHYParser {
 
         Ok(AdditionalInfos::PHYInfos(PHYInfos {
             direction: header.direction.clone(),
+            cell: header.cell,
+            rnti: header.rnti,
             channel_type,
             frame,
             slot,
@@ -369,6 +397,14 @@ fn parse_frame_slot(line: &str) -> Option<(u16, u8)> {
     }
 
     None
+}
+
+/// Cell and RNTI of a file-format PHY header:
+/// `time [PHY] DIR ue_id cell rnti frame.slot CHANNEL: ...`, both hexadecimal
+fn parse_cell_rnti(line: &str) -> (Option<u64>, Option<u64>) {
+    let mut fields = line.split_whitespace().skip_while(|field| *field != "[PHY]").skip(3);
+    let mut hex = || fields.next().and_then(|field| u64::from_str_radix(field, 16).ok());
+    (hex(), hex())
 }
 
 /// Parse the harq field from the trace line
@@ -447,10 +483,14 @@ fn parse_pdcch_data(lines: &[String]) -> PHYChannelData {
 
     PHYChannelData::Pdcch {
         dci,
+        ss_id: extract_field_u8(first_line, "ss_id="),
+        cce_index: extract_field_str(first_line, "cce_index=").and_then(|v| v.parse().ok()),
+        al: extract_field_u8(first_line, "al="),
         harq_process,
         ndi,
         rv_idx,
         harq_feedback_timing,
+        measurements: parse_measurements(first_line),
     }
 }
 
@@ -458,7 +498,14 @@ fn parse_pdcch_data(lines: &[String]) -> PHYChannelData {
 fn parse_pdsch_data(line: &str) -> PHYChannelData {
     let retx = extract_field_u8(line, "retx=");
     let rv_idx = extract_field_u8(line, "rv_idx=");
-    PHYChannelData::Pdsch { retx, rv_idx }
+    let crc = extract_field_str(line, "crc=").map(|s| s == "OK");
+    PHYChannelData::Pdsch {
+        k1: extract_field_u8(line, " k1="),
+        retx,
+        rv_idx,
+        crc,
+        measurements: parse_measurements(line),
+    }
 }
 
 /// Parse PUSCH channel-specific data from the first line
@@ -472,7 +519,7 @@ fn parse_pusch_data(line: &str) -> PHYChannelData {
         rv_idx,
         crc,
         ack,
-        measurements: parse_ul_measurements(line),
+        measurements: parse_measurements(line),
     }
 }
 
@@ -486,11 +533,33 @@ fn parse_ack_bits(line: &str) -> Option<String> {
 }
 
 /// Parse `epre=`, `ta=` and `csi=` fields shared by PUSCH / PUCCH traces
-fn parse_ul_measurements(line: &str) -> UlMeasurements {
-    UlMeasurements {
-        epre: extract_field_str(line, "epre=").and_then(|s| s.parse::<f32>().ok()),
-        ta: extract_field_str(line, "ta=").and_then(|s| s.parse::<f32>().ok()),
-        csi: extract_field_str(line, "csi=").and_then(|s| u32::from_str_radix(&s, 2).ok()),
+fn parse_measurements(line: &str) -> Measurements {
+    Measurements::from_fields(|key| extract_field_str(line, &format!("{key}=")))
+}
+
+impl Measurements {
+    /// Measurements read with `field`, which gives the value of a key such as
+    /// `epre` (from a header line, or from the `ue_` fields of a merged row)
+    pub fn from_fields(field: impl Fn(&str) -> Option<String>) -> Self {
+        Self {
+            epre: field("epre").and_then(|s| s.parse::<f32>().ok()),
+            snr: field("snr").and_then(|s| s.parse::<f32>().ok()),
+            ta: field("ta").and_then(|s| s.parse::<f32>().ok()),
+            csi: field("csi").and_then(|s| u32::from_str_radix(&s, 2).ok()),
+        }
+    }
+}
+
+impl PHYChannelData {
+    /// Signal measurements of the trace, for the channels that can carry them
+    pub fn measurements(&self) -> Option<&Measurements> {
+        match self {
+            Self::Pdcch { measurements, .. }
+            | Self::Pdsch { measurements, .. }
+            | Self::Pusch { measurements, .. }
+            | Self::Pucch { measurements, .. } => Some(measurements),
+            Self::None => None,
+        }
     }
 }
 
@@ -503,7 +572,7 @@ fn parse_pucch_data(line: &str) -> PHYChannelData {
     PHYChannelData::Pucch {
         format,
         ack,
-        measurements: parse_ul_measurements(line),
+        measurements: parse_measurements(line),
     }
 }
 
@@ -577,6 +646,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_phy_trace_keeps_its_cell_its_rnti_and_the_pdsch_k1() {
+        let lines = |line: &str| vec![line.to_string()];
+        let pdsch = lines(
+            "10:34:59.077 [PHY] DL 01a1 01 47a1  981.10 PDSCH: harq=1 prb=0:2 symb=1:13 k1=8 CW0: tb_len=32 mod=2 rv_idx=0 cr=0.47 retx=0",
+        );
+        let pucch = lines("10:34:59.084 [PHY] UL 01a1 0a 47a1  981.18 PUCCH: format=1 prb=1 symb=0:14 cs=2 occ=0 ack=11");
+        let AdditionalInfos::PHYInfos(pdsch) = PHYParser::parse_additional_infos(&pdsch).unwrap() else {
+            panic!()
+        };
+        let AdditionalInfos::PHYInfos(pucch) = PHYParser::parse_additional_infos(&pucch).unwrap() else {
+            panic!()
+        };
+        assert_eq!((pdsch.cell, pdsch.rnti), (Some(0x01), Some(0x47a1)));
+        assert_eq!((pucch.cell, pucch.rnti), (Some(0x0a), Some(0x47a1)));
+        assert!(matches!(pdsch.channel_data, PHYChannelData::Pdsch { k1: Some(8), .. }));
+    }
+
+    #[test]
+    fn downlink_channels_carry_the_measurements_the_ue_logs() {
+        let pdsch = "10:34:51.342 [PHY] DL 019f 00 479f   208.1 PDSCH: harq=6 prb=0:2 symb=1:13 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 crc=OK snr=32.5 epre=-85.7";
+        let pdcch = "10:34:51.342 [PHY] DL 019f 00 479f   208.1 PDCCH: ss_id=2 cce_index=6 al=2 dci=1_1 epre=-80.5";
+        for (line, epre, snr) in [(pdsch, -85.7, Some(32.5)), (pdcch, -80.5, None)] {
+            let info = parse_phy_line(line, Direction::DL).unwrap();
+            assert_eq!(
+                info.channel_data.measurements(),
+                Some(&Measurements {
+                    epre: Some(epre),
+                    snr,
+                    ta: None,
+                    csi: None
+                }),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
     fn test_parse_5g_pdsch() {
         let line = "10:32:34.715 [PHY] DL 0001 01 4601  431.16 PDSCH: harq=0 prb=50 symb=1:13 k1=12 CW0: tb_len=133 mod=8 rv_idx=0 cr=0.94 retx=0";
         let info = parse_phy_line(line, Direction::DL).unwrap();
@@ -594,7 +700,9 @@ mod tests {
             info.channel_data,
             PHYChannelData::Pdsch {
                 retx: Some(0),
-                rv_idx: Some(0)
+                rv_idx: Some(0),
+                crc: None,
+                ..
             }
         ));
     }
@@ -735,12 +843,17 @@ mod tests {
         match &info.channel_data {
             PHYChannelData::Pdcch {
                 dci,
+                ss_id,
+                cce_index,
+                al,
                 harq_process,
                 ndi,
                 rv_idx,
                 harq_feedback_timing,
+                ..
             } => {
                 assert_eq!(dci, "0_1");
+                assert_eq!((*ss_id, *cce_index, *al), (Some(2), Some(6), Some(2)));
                 assert_eq!(*harq_process, Some(0));
                 assert_eq!(*ndi, Some(1));
                 assert_eq!(*rv_idx, Some(0));
@@ -769,6 +882,7 @@ mod tests {
                 ndi,
                 rv_idx,
                 harq_feedback_timing,
+                ..
             } => {
                 assert_eq!(dci, "1_1");
                 assert_eq!(*harq_process, Some(0));

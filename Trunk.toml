@@ -3,4 +3,4 @@ target = "tramex/index.html"
 dist = "dist"
 
 [watch]
-watch = ["tramex", "tramex-tools"]
+watch = ["tramex", "tramex-tools", "tramex-merge"]

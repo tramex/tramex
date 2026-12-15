@@ -81,9 +81,14 @@ When a WebSocket connection is open, server messages enter a receive buffer. The
 
 Both interfaces serialize their input into the common trace model. File parsing starts in `file_handler`, with the indexed pre-scan and lazy parsing described above allowing traces to be located before their full payload is decoded.
 
+#### 1.2.4. State Tracking (`CellState`)
+
+On top of the parsed traces, `tramex-tools` provides `CellState` (`interface/cell_state/`): the configuration of the cell and its UEs, updated trace by trace in order and split in sections (`pdcch`, `rrc`, `bearers`, `identity`, `ran_config`). Each section owns its parsing and state machine; every section also keeps a `History<T>` by trace index, so the state at any loaded trace can be read back. It uses the existing `Trace::parse_asn1_to_json()` for RRC messages and the file metadata (`FileMetadata`: PCI, `dl_mu`, `ssb_mu`, `coreset0_prb`, `coreset0_idx`) as the cell-wide input. The integration with the event system is described in section 6.10, and the PDCCH section in section 8.1.5.
+
 ### 1.3. Files Modified
 **New Files:**
 - `tramex-tools/src/interface/interface_file/file_index.rs`
+- `tramex-tools/src/interface/cell_state/` and `tramex-tools/src/interface/coreset.rs` (2026-12-09, see 1.2.4)
 
 **Modified Files:**
 - `tramex-tools/src/interface/interface_types.rs`
@@ -148,6 +153,7 @@ while self.trame_manager.should_get_more_log {
 2026-10-13 : Fixed layout (navigation toolbar, inline Messages, status bar), panel groups with layer presets, Settings window, unified theme
 2026-11-05 : Settings → Parameters tab (HARQ max arrows, Chronograph RAN/MAC max arrows, file batch size, WebSocket request size and history window)
 2026-11-09 : Incremental next-event search with loading indicator on the Next button
+2026-12-15 : **Merge** (section 15.5) and **Capture info** (section 3.6) in the menu bar
 
 ### 3.0. Overview
 #### 3.0.1. Problem Solved
@@ -160,7 +166,7 @@ while self.trame_manager.should_get_more_log {
 Navigation and Messages are now fixed parts of the layout. The remaining panels stay floating windows but are organized in three groups that can be switched with a single click, each group also applying a layer-filter preset.
 
 ```
-┌ Menu bar: [theme] Menu | Windows | Settings | About ──────────────────────────┐
+┌ Menu bar: [theme] Menu | Windows | Capture info | Merge | Settings | About ───┐
 ├ Toolbar: [◀ Previous] [▶ Next] [⏸ Pause] | Event 12 / 4567 | Time 12:03:01.234 │
 │                                                        [ RRC ] [ NAS ] [ Radio ] │
 ├────────┬─────────────────────────────────────────────────────────────────────────┤
@@ -254,6 +260,18 @@ pub trait EventSubscriber: Send {
 - `tramex/src/panels/*.rs` - `group()` implementations
 - `tramex/src/handlers/handler_file.rs` - `ui_options` without collapsing header
 - `tramex/src/parameters.rs` - runtime `Parameters` struct, Settings tab UI
+
+### 3.6. Capture Info Window (`state_window.rs`)
+
+Implementation : 2026-12-15
+
+The **Capture info** menu (shown once a source is open) opens one window with two tabs:
+
+- **Metadata**: the known fields of `Application::metadata()` (`FileMetadata`). They describe the whole source and do not depend on the focused trace. In a merged log they are the gNB Capture's.
+- **Cell state**: the `CellState` **in force at the focused trace**, section by section: RRC state and bearers, RAN config, identity, cell-wide PDCCH configuration, and PDCCH configuration of each UE. The UE of the focused trace is highlighted and unfolded.
+
+The window is not an `EventSubscriber`: it caches nothing and reads `Application::cell_state()` at `current_index()` on every frame, through the histories of section 6.10. `StateWindow` belongs to `FrontEnd`. Each section is turned into `(label, value)` rows by a pure function (`metadata_rows`, `pdcch_rows`...), which is what the tests check.
+
 ---
 
 ## 4. RRC Field Viewer & Message Panel Improvements
@@ -353,6 +371,15 @@ AdditionalInfos(...)
   Hex: [0x12, 0x34, ...]
   [ASN.1 text...]
 ```
+
+#### 4.2.1. Condensed header and links (2026-12-11)
+
+The panel was redesigned around the links between traces (section 7):
+
+- **First line**: the *Show full message* toggle, the layer pill, then the trace's first line without its time and layer. A row of a merged log also shows its Node and original line.
+- **One line per kind of link** (`LinkKind`: `Carrier`, `Carried`, `FeedbackAt`, `FeedbackFor`), built by `link_lines`. Each target is a clickable chip with its layer and a condensed name (`PDSCH 981.10` for PHY, the message name otherwise). Above 6 chips, the others go in a `+N` menu. ACK bits are drawn as colored squares.
+- `Pending` shows *pending…*, `NotFound` shows *not found*, `NotApplicable` hides the line.
+- The body of the message is shown only when *Show full message* is on.
 
 ### 4.3. Technology Detection Enhancement
 **Two-tier detection system:**
@@ -617,6 +644,9 @@ All logs use `log::info!()` so they'll be visible by default.
 #### Implementation Date
 2025-11-09 : Implementation
 2026-03-11 : Clean up the legacy system
+2026-12-09 : `CellState` shared by the panels (section 6.10)
+2026-12-11 : `on_relations_updated` notification
+2026-12-15 : PDCCH configuration kept by trace index
 
 ### 6.0. Overview
 Refactored the application to use an event-driven architecture with the Observer pattern, replacing the legacy polling-based system with a reactive, notification-based approach.
@@ -628,6 +658,7 @@ Refactored the application to use an event-driven architecture with the Observer
 1. **Application Controller** - Central orchestrator
    - Owns `EventStore` (all event data)
    - Owns `EventBus` (notification dispatcher)
+   - Owns `CellState` (configuration tracked in trace order, see 6.10)
    - Owns `DataSource` (File/WebSocket I/O)
    - Coordinates event flow and navigation
 
@@ -638,9 +669,10 @@ Refactored the application to use an event-driven architecture with the Observer
 
 3. **EventBus** - Observer pattern implementation
    - Dispatches notifications to all subscribers
-   - Three notification types:
+   - Four notification types:
      - `on_event_added` - New event received
      - `on_event_focused` - User navigated to event
+     - `on_relations_updated` - Earlier events gained links from events loaded since (section 7.4.3)
      - `on_events_cleared` - Data cleared
 
 4. **EventSubscriber Trait** - Panel interface
@@ -654,8 +686,9 @@ Refactored the application to use an event-driven architecture with the Observer
 ```
 DataSource → Application.update()
           → EventStore.add_events()
+          → for each event: CellState.apply()
           → EventBus.notify_event_added()
-          → All panels' on_event_added()
+          → All panels' on_event_added()  (EventContext carries the CellState)
 ```
 
 **Navigation:**
@@ -777,6 +810,7 @@ impl EventSubscriber for Chronograph {
 - `tramex/src/event_system/file_source.rs` - File DataSource
 - `tramex/src/event_system/websocket_source.rs` - WebSocket DataSource
 - `tramex/src/event_system/integration.rs` - `create_application_with_panels()` factory
+- `tramex-tools/src/interface/cell_state/` - `CellState` sections (section 6.10)
 - `tramex/src/frontend.rs` - Integrated Application controller
 - `tramex/src/panels/*.rs` - All panels implement EventSubscriber
 
@@ -796,8 +830,62 @@ Removed legacy migration scaffolding:
 
 ### 6.9. Future Enhancements
 
-1. **Complete DataSource migration**: Replace `Handler` trait with `DataSource`, remove `Data` middleman
-2. **Advanced features**: Event filtering, search, bookmarks, export/import
+1. **Per-UE state sections**: RRC, bearers, identity and RAN config are global; only the PDCCH section is per UE (see 6.10)
+2. **Complete DataSource migration**: Replace `Handler` trait with `DataSource`, remove `Data` middleman
+3. **Advanced features**: Event filtering, search, bookmarks, export/import
+
+### 6.10. CellState: Configuration Tracked in Trace Order
+
+Implementation : 2026-12-09
+
+#### Problem
+
+Several panels each rebuilt the same kind of state on their own: the RRC state machine, the bearers, the NAS identity, the SIB fields and (for the Resource Blocks panel) the PDCCH configuration. Each kept its own history and binary search by trace index, and the RRC ASN.1 was parsed once per panel. These are properties of the cell and its UEs, not of one panel.
+
+#### Design
+
+`CellState` (`tramex-tools/src/interface/cell_state/`) is owned by `Application` and split in sections, one file each:
+
+| Section | Tracks | Navigation |
+|---------|--------|------------|
+| `pdcch` | CORESET0 + search space 0 (metadata), SIB1 common search spaces, per-UE RRC `pdcch-Config` | `History<PdcchConfig>` for the cell and for each (Node, `ue_id`): `cell_at(index)`, `ues_at(index)`. The Resource Blocks panel resolves its cells when the event is added (section 8.2.4) |
+| `rrc` | Idle / inactive / connected state machine per technology, with the shortcut for sessions observed mid-way | `History<RrcStatus>` |
+| `bearers` | SRB / DRB state machines | `History<Bearers>` |
+| `identity` | NAS identity (GUTI, PDU session, QoS rules, TAI) | `History<NasIdentity>` |
+| `ran_config` | SIB1/2/3 fields (configurable field mappings) and NSSAI | `History<RanConfig>` |
+
+`History<T>` stores values by trace index: `push(index, value)` (ordered; same index replaces, older index ignored), `at(index)` (value in force: last entry at or before), `latest()` and `changed_at(index)` (the trace itself changed the value, used for the arrows). Sections that do not change on a given trace push nothing, so repeated SIB broadcasts add no entry.
+
+#### Data flow
+
+```
+Application.update()
+  -> metadata change: cell_state.set_metadata()   (resets the sections, seeds CORESET0 and the technology)
+  -> EventStore.add_events()
+  -> for each new event, in order:
+       cell_state.apply(event, index)             (advances every section)
+       EventBus.notify_event_added(event, index, &EventContext { cell_state, .. })
+  -> navigation: EventBus.notify_event_focused(.., &EventContext { cell_state, .. })
+```
+
+- `EventContext` has a `cell_state` field. The state is advanced **one event at a time**, so during `on_event_added` a panel sees the configuration in force at that event, and during `on_event_focused` it can query any earlier point through the histories.
+- `Application` resets the state in `clear_all` and on metadata change.
+- Panels keep only display fields and a snapshot for the focused index: RRC Status, Bearer Status, Identity and RAN Config (`bst_config.rs`) no longer parse or keep histories. The Resource Blocks panel resolves PDCCH cells from `cell_state.pdcch`.
+
+#### Behaviour notes
+
+- Before the first change of a section the empty / idle state is shown (previously the panels kept a stale value from a later event when navigating backward).
+- Identity and RAN config now follow the focused index; they used to persist after a navigation.
+- The sections are global except `pdcch`, which is per UE (`ue_id`).
+- **Merged logs** (section 15): `rrc`, `bearers`, `identity` and `ran_config` only take gNB rows (`Trace::is_backbone`), so they give what the gNB Capture alone would. `pdcch` takes the rows of every Node: a SIB1 describes the same cell whichever Node logged it (the gNB Capture often has none), and the per-UE configurations are keyed by (Node, `ue_id`) because each Node numbers its UEs on its own. A configuration learned from one Node is not used for the rows of the other.
+
+#### Files
+
+- `tramex-tools/src/interface/cell_state/mod.rs` - `CellState`, `History`
+- `tramex-tools/src/interface/cell_state/{pdcch,rrc,bearers,identity,ran_config}.rs` - Sections
+- `tramex-tools/src/interface/coreset.rs` - CORESET / search space model used by the `pdcch` section
+- `tramex/src/event_system/{application,event_bus}.rs` - Ownership, `EventContext::cell_state`, per-event update
+- `tramex/src/panels/{rrc_status,bearer_status,identity,bst_config,resources_blocks}.rs` - Panels reading the state
 
 ---
 
@@ -805,14 +893,16 @@ Removed legacy migration scaffolding:
 
 #### Implementation Date
 2025-01-11 : NAS/RRC and NGAP/NAS relations  
-2026-12-02 : PHY carrier relations (MAC/RLC/PDCP/RRC/NAS → PHY), frame:slot on chronograph arrows, carrier focus in radio panels
+2026-12-02 : PHY carrier relations (MAC/RLC/PDCP/RRC/NAS → PHY), frame:slot on chronograph arrows, carrier focus in radio panels  
+2026-12-11 : `Associator` with pending searches (7.4.3), HARQ feedback links (7.7), association per Node in merged logs (7.4.4)
 
 ### 7.0. Overview
 A flexible, rule-based system for linking related protocol messages across layers, enabling visibility into parent/child relationships between traces.
 
-Two families of relations are computed:
+Three families of relations are computed:
 - **Protocol relations**: NAS ↔ RRC and NGAP ↔ NAS, matched on the NAS binary content.
 - **PHY carrier relations** (added 2026-12): MAC, RLC, PDCP, RRC and NAS traces are linked to the PHY trace (PUSCH/PDSCH) that carries them over the air, see [ToPhyRule](#tophyrule).
+- **HARQ feedback links** (added 2026-12-11): PDSCH → PUCCH/PUSCH carrying its ACK, see section 7.7.
 
 ### 7.1. Key Principles
 
@@ -820,11 +910,13 @@ Two families of relations are computed:
 
 Each `Trace` contains a `TraceRelation` that stores its associations:
 
-**TraceRelation** holds two `AssociationStatus` fields:
+**TraceRelation** holds four `AssociationStatus` fields:
 ```rust
 pub struct TraceRelation {
     pub parent: AssociationStatus,  // Traces that carry this one
     pub child: AssociationStatus,   // Traces carried by this one
+    pub feedback_at: AssociationStatus,   // On a PDSCH: the uplink trace carrying its ACK
+    pub feedback_for: AssociationStatus,  // On an uplink trace with ACK bits: the PDSCHs it answers
 }
 ```
 
@@ -833,6 +925,7 @@ pub struct TraceRelation {
 pub enum AssociationStatus {
     NotComputed,           // Not yet processed
     Found(Vec<usize>),     // Found related trace indices
+    Pending,               // No match yet, the search window is not fully loaded
     NotFound,              // Searched but no match found
     NotApplicable,         // Layer doesn't support associations
 }
@@ -976,17 +1069,19 @@ pub trait AssociationRule {
 
 ### 7.4. Computation Flow
 
-#### 7.4.1. compute_associations()
+#### 7.4.1. Associator::advance()
 
-Main entry point that processes traces and builds relationships:
+Main entry point that processes traces and builds relationships (simplified):
 
 ```rust
-pub fn compute_associations(
-    events: &mut [Trace], 
-    rules: &AssociationRules, 
-    start_index: usize
-) {
-    for index in start_index..events.len() {
+pub fn advance(
+    &mut self,
+    events: &mut [Trace],
+    rules: &AssociationRules,
+    from: usize,          // first trace of the new batch
+    dl_mu: Option<u8>,    // numerology, for the feedback slots
+) -> Vec<usize> {         // earlier traces whose relation changed
+    for index in pending.chain(from..events.len()) {
         // 1. Get applicable rules for this trace's layer
         let applicable_rules = rules.rules_for_layer(&layer);
         
@@ -1031,18 +1126,19 @@ This means:
 - When processing a **NAS** trace → `NasToRrcRule` applies (NAS is source, finds RRC parent)
 - When processing an **NGAP** trace → `NgapToNasRule` applies (NGAP is source, finds NAS child)
 
-#### 7.4.3. Lookback Window
+#### 7.4.3. Links Across Batches
 
-When new batches arrive, traces near the batch boundary are re-processed to catch associations that span batches:
+Since 2026-12-11 the `Associator` (owned by `EventStore`) replaces the former lookback window, which reset and recomputed the last traces of the previous batch:
 
-```rust
-let lookback = rules.max_window_size().max(ASSOCIATION_LOOKBACK_WINDOW); // 32 by default
-let lookback_start = start_index.saturating_sub(lookback);
-// Reset NotFound status in lookback range to NotComputed
-// Then recompute from lookback_start
-```
+- A search that finds nothing while its window reaches past the loaded traces is `Pending`, not `NotFound`. It is tried again with every new batch, until its window is fully loaded.
+- `Associator::finish` ends the searches still pending once the source has no more data (`EventStore::set_complete`).
+- Both return the earlier traces whose relation changed. `Application` sends them to the panels with `on_relations_updated`, so the Message panel, the HARQ panel and the chronographs refresh only these.
 
-The lookback must be at least the largest rule window. Otherwise a DL trace at the end of a batch, whose PDSCH carrier only arrives in the next batch, would never be searched again.
+Loading a file in batches therefore gives the same links as loading it at once.
+
+#### 7.4.4. Merged Logs
+
+In a merged log, rows of several Nodes are interleaved. `CaptureOrder` gives the search window of each trace **in its own Node's Capture order**, so the links are those each Capture gives when opened alone. The search direction follows the perspective of the Node that logged the trace.
 
 ### 7.5. Chronograph Integration
 
@@ -1065,7 +1161,7 @@ Shared helpers in `tramex/src/panels/mod.rs`:
 
 **Chronographs (RAN and MAC-RLC-PDCP):**
 - Each `MessageArrow` stores `frame_slot: Option<String>`; the label becomes `"{frame}:{slot} {layer} - {message}"` (same format as the HARQ panel), or keeps `"{layer} - {message}"` when no carrier was found.
-- DL carriers arrive after the higher-layer trace, possibly in the next batch: when an event is added, recent arrows (within `ASSOCIATION_LOOKBACK_WINDOW`) that still have no `frame_slot` are refreshed.
+- DL carriers arrive after the higher-layer trace, possibly in the next batch: the arrows named by `on_relations_updated` get their `frame_slot` refreshed.
 - In the RAN chronograph only RRC/NAS can get a prefix (NGAP/GTPU are never carried by PHY).
 
 **Radio panels (Resource Blocks, Power, HARQ):**  
@@ -1074,8 +1170,8 @@ Each panel resolves the carrier inside its own `on_event_focused` with `focus_ph
 | Panel | Behaviour when a non-PHY trace with a carrier is focused |
 |-------|---------------------------------------------------------|
 | Resource Blocks | `focused_trace_index`/`focused_phy_info` set to the carrier: grid centred and cells highlighted exactly like a directly focused PHY |
-| Power | Window centred on the carrier's SFN, carrier sample highlighted (PUSCH only: PDSCH has no power sample) |
-| HARQ | New `related_phy: Option<usize>`; carrier arrow drawn with `ArrowColors::RELATED`, scroll and buffer rebuild target the carrier |
+| Power | Window centred on the carrier's SFN, carrier sample highlighted when it has one |
+| HARQ | `related: Vec<usize>` (the carrier, or the feedback links of a PHY trace); related arrows drawn with `ArrowColors::RELATED`, scroll and buffer rebuild target the carrier |
 
 Without a carrier (no PHY logging, MIB, NGAP, GTPU…), behaviour is the same as before.
 
@@ -1144,10 +1240,26 @@ There is no particular reason for this difference. Both orders are valid. The va
 **Performance consideration:** There is no difference in performance between the two approaches. However, `source_is_child = false` could be slightly faster if the hex parsing is reused across matches instead of being parsed every time.
 
 
-### 7.7. Files
+### 7.7. HARQ Feedback Links
+
+Implementation : 2026-12-11 (`association/feedback.rs`)
+
+A PDSCH sent at `frame.slot` with `k1=N` is answered `N` slots later by an uplink trace (PUCCH or PUSCH) carrying `ack=` bits.
+
+- The link is made when **exactly one** trace with ACK bits exists for the same Node, `ue_id`, cell, RNTI and slot (modulo the SFN cycle), logged at most `FEEDBACK_WINDOW_MS` (100 ms) after the PDSCH.
+- The slots per frame come from `dl_mu` (`slots_per_frame`, 20 when unknown).
+- A PDSCH with no `k1` or `k1=0` is `NotApplicable`. It stays `Pending` until its Node has logged something past the window.
+- Which bit answers which PDSCH depends on the HARQ-ACK codebook and is not resolved: every PDSCH pointing to a trace is linked to it.
+- Known gap: on a UE Capture, the PUCCH answering Msg4 is logged with `rnti=0000`, so this one is not linked.
+
+The parser keeps `cell` and `rnti` in `PHYInfos`, and `k1` in `PHYChannelData::Pdsch` for this.
+
+### 7.8. Files
 
 **New Files:**
-- `tramex-tools/src/interface/association/mod.rs` - `compute_associations()`
+- `tramex-tools/src/interface/association/mod.rs` - `Associator`
+- `tramex-tools/src/interface/association/feedback.rs` - HARQ feedback links
+- `tramex-tools/tests/test_feedback.rs`, `gnb_feedback.log`, `ue_feedback.log` - Feedback tests
 - `tramex-tools/src/interface/association/relation.rs` - `TraceRelation`, `AssociationStatus`
 - `tramex-tools/src/interface/association/rules.rs` - `AssociationRule` trait, implementations
 - `tramex-tools/src/interface/association/matcher.rs` - `TraceMatcher`
@@ -1156,7 +1268,6 @@ There is no particular reason for this difference. Both orders are valid. The va
 **Modified for PHY carrier relations:**
 - `tramex-tools/src/data.rs`, `tramex-tools/src/interface/parser/mod.rs` - `Trace::direction`, `Trace::ue_id`
 - `tramex-tools/src/interface/association/rules.rs` - `ToPhyRule`, `applies_to()`, `with_windows()`, `max_window_size()`
-- `tramex-tools/src/interface/association/mod.rs` - `ASSOCIATION_LOOKBACK_WINDOW = 32`
 - `tramex-tools/tests/test_associations.rs` - `test_phy_associations`
 - `tramex/src/panels/mod.rs` - `without_phy`, `phy_frame_slot`, `focus_phy`
 - `tramex/src/panels/chronograph.rs`, `chronograph_mac.rs` - `frame:slot` arrow prefix, PHY filtered from highlighting
@@ -1169,6 +1280,7 @@ There is no particular reason for this difference. Both orders are valid. The va
 #### Implementation Timeline
 - **v1.0**: 2025-02-11 - Initial grid visualization
 - **v2.0**: 2025-02-28 - HFN support, view modes, performance optimizations
+- **v3.0**: 2026-12-09 - PDCCH placement from CORESET0 and RRC search spaces (section 8.1.5), reversed PRB axis (PRB 0 at the bottom), slots per subframe from `dl_mu`
 
 #### Overview
 A visual resource grid panel displaying 5G NR Physical Resource Block (PRB) allocations over time. Renders a scrollable matrix of **PRBs (y-axis) × Time (x-axis)** with two view modes: Symbol-level (detailed) and Slot-level (aggregated).
@@ -1229,6 +1341,43 @@ From there we can extract information to help us fill the grid :
 | PRB | `prb=15:21` | PRBs 15 → 35 |
 | Symbol | `symb=2` | Symbol 2 → 2 |
 | SFN | `period=20` | Every 20ms (2 frames) |
+
+#### 8.1.5. PDCCH and CORESET
+
+A PDCCH line carries no PRB or symbol information:
+
+```10:34:51.305 [PHY] DL 019f 01 479f   204.5 PDCCH: ss_id=2 cce_index=14 al=2 dci=0_1 k2=4 ...```
+
+| Field | Meaning |
+|-------|---------|
+| `ss_id=2` | `searchSpaceId` (the 3GPP id): which search space the UE monitored |
+| `cce_index=14` | First CCE of the PDCCH |
+| `al=2` | Aggregation level: the PDCCH uses `al` CCEs (here 14-15) |
+
+The location is derived from the radio configuration, in two steps:
+
+- A **CORESET** defines *where* PDCCHs can sit: a set of PRBs (not necessarily contiguous) over 1 to 3 symbols, and how CCEs map onto them (non-interleaved, or interleaved with REG bundle size L, interleaver size R and shift).
+- A **search space** defines *when* the UE looks (first monitored symbol, from `monitoringSymbolsWithinSlot`) and points to a CORESET by id.
+
+**Units:** a REG is 1 PRB x 1 symbol, a CCE is 6 REGs, REGs are numbered time-first (across the symbols of a PRB, then the next PRB). A CCE maps to REG bundles (bundle `x` lands on `f(x) = x` if non-interleaved, or `(r*C + c + n_shift) mod N_bundles` with `x = c*R + r` if interleaved), and bundle REGs land on `prbs[reg / n_symb]`, symbol `first_symb + reg % n_symb`.
+
+**Where the configuration comes from:**
+
+| Source | Gives | Used for |
+|--------|-------|----------|
+| File header (`coreset0_prb`, `coreset0_idx`, `pci`, `ssb_mu`, `dl_mu`) | **CORESET0** (MIB): PRBs, duration from TS 38.213 Tables 13-1 / 13-4 (the table PRB count must match `coreset0_prb`), always interleaved with L=6, R=2, shift=PCI | `ss_id=0` (SIB1 scheduling), and any search space pointing to CORESET 0 |
+| SIB1 (`pdcch-ConfigCommon`) | Common search spaces (e.g. id 1 -> CORESET0), initial BWP start from `locationAndBandwidth` (RIV, N=275) | Random access, paging, other system information |
+| RRC setup / reconfiguration (`pdcch-Config`) | `controlResourceSetToAddModList` (bitmap of 6-PRB groups from the BWP start, duration, mapping), `searchSpacesToAddModList`, release lists | UE-specific search spaces (DCI 0_1 / 1_1) |
+
+Example (`gnb-test-1.log`): `ss_id=2` -> CORESET 2 = 8 groups of 6 PRBs = 48 PRBs, 1 symbol, non-interleaved, so `cce_index=4 al=2` -> CCEs 4-5 -> PRBs 24-35, symbol 0.
+
+**Rules:**
+- Search space 0 is always CORESET0; its first symbol is assumed to be 0 (the real value comes from the `searchSpaceZero` table).
+- An RRC setup starts a new per-UE configuration, a reconfiguration is applied as a delta (add/modify by id, remove on release). `Need M` fields absent in a modification keep their previous value.
+- A search space or CORESET not (yet) configured is left unpainted.
+- In a merged log, the SIB1 of any Node configures the cell, and a UE configuration applies to the rows of the Node that logged it (section 6.10).
+
+**Limitations:** only the first `pdcch-Config` of a message is used (initial BWP, no BWP switching); PRB 0 of the grid is assumed to be the carrier start (`offsetToCarrier = 0` in the traces); only SSB/PDCCH with the same subcarrier spacing are supported for CORESET0; exports starting mid-session have no SIB1 or RRC setup, so their search spaces 1 and 2 stay unpainted; a UE RRC setup parsed before any SIB1 uses a BWP start of 0.
 
 ### 8.2. Architecture Principles
 
@@ -1348,6 +1497,26 @@ if frame > end_frame && (frame - end_frame) > 512 { // Anti-wrapped: 0 -> 1023
     hfn = hfn.saturating_sub(1); // HFN -= 1
 }
 ```
+
+#### 8.2.4. PDCCH Resolution
+
+PDCCH events are resolved **when they are added**, not when the grid is drawn:
+
+```rust
+fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
+    // The context holds the configuration in force at this event
+    let pdcch_cells = match phy_info.channel_data {
+        PHYChannelData::Pdcch { ss_id: Some(ss_id), cce_index: Some(cce), al: Some(al), .. } =>
+            context.cell_state.pdcch.cells(event.node(), event.ue_id, ss_id, cce, al.into()),
+        _ => Vec::new(),
+    };
+    self.add_phy_event(index, pdcch_cells, phy_info.clone());
+}
+```
+
+- Events are notified in trace order and the `CellState` is advanced one event at a time (section 6.10), so the panel needs no RRC history of its own.
+- `populate_grid_from_cache` only paints the cached `(PRB, symbol)` cells. An unresolved PDCCH (empty list) is **not painted**, never guessed.
+- The tooltip of a PDCCH shows the search space, the CCE range and the aggregation level (a PDCCH has no `prb_length`).
 
 ### 8.3. Data Structures
 
@@ -1524,6 +1693,9 @@ response.on_hover_ui(|ui| {
 
 - `tramex/src/panels/resources_blocks.rs` - Panel implementation
 - `tramex-tools/src/interface/layer.rs` - PHY layer visibility (default: on)
+- `tramex-tools/src/interface/coreset.rs` - `Coreset` (CORESET0 and RRC CORESETs), `PdcchConfig`, CCE-to-PRB mapping
+- `tramex-tools/src/interface/cell_state/pdcch.rs` - `PdcchSection`: search spaces / CORESETs in force (MIB, SIB1, RRC)
+- `tramex-tools/tests/test_coreset.rs` - End-to-end test of the RRC setup of `gnb-test-1.log`
 
 ### 8.7. Usage
 
@@ -1540,7 +1712,8 @@ response.on_hover_ui(|ui| {
 
 #### Implementation Date
 2026-03-12
-2026-09-01 - Added filtering by HARQ process and click-to-navigate
+2026-09-01 - Added filtering by HARQ process and click-to-navigate  
+2026-12-11 - HARQ feedback of the focused trace highlighted (section 7.7), merged rows (section 15.4)
 
 ### 9.0. Overview
 
@@ -2001,7 +2174,13 @@ The PHY parser (`tramex-tools/src/interface/parser/parser_phy.rs`) was extended:
 
 **HFN handling** reuses the same anti-wrap logic as the HARQ panel: if a new event's frame is more than 512 frames behind the current end, it is assigned to the previous HFN; if it jumps forward by more than 512, the HFN is incremented.
 
-### 11.4. Files Changed
+### 11.4. Downlink Channels and SNR (2026-12-11)
+
+- A fourth graph shows the **SNR** (`snr=`).
+- **PDSCH and PDCCH** are plotted too. The rule is that a channel is plotted with the values of its **receiver**: the gNB for PUSCH and PUCCH, the UE for PDSCH and PDCCH. The values a Node logs for what it sends are ignored.
+- In a merged log, a Merged downlink row is plotted with its `ue_` fields (`ue_epre=`, `ue_snr=`...).
+
+### 11.5. Files Changed
 
 **New Files:**
 - `tramex/src/panels/power_panel.rs` — Panel implementation
@@ -2126,11 +2305,11 @@ Implementation : 23/10/2026
 
 ### 14.1. Overview
 
-The Bearer Status panel (`tramex/src/panels/bearer_status.rs`, **RRC** group) shows the signaling (SRB) and traffic (DRB) radio bearers of the BST as two state machines. It follows the design of the RRC Status panel:
+The Bearer Status panel (`tramex/src/panels/bearer_status.rs`, **RRC** group) shows the signaling (SRB) and traffic (DRB) radio bearers of the BST as two state machines. Since 2026-12-09 the state machines live in the `bearers` section of the `CellState` (see section 6.10); the panel only displays them:
 
-- `process_event` advances a *build* state (`build_srb`, `build_drb`) on each added event and appends a `StateChange { index, srb, drb }` to `state_history` when a message affects the bearers.
-- `refresh_display` is the single writer of the displayed state: it binary-searches `state_history` for the last change at or before the focused index, so navigating backward restores the right state.
-- The BASE STATION / USER EQUIPMENT arrows light up only when the focused message is itself a state change.
+- `BearerSection::apply` (`tramex-tools/src/interface/cell_state/bearers.rs`) advances the running state on each added event and records it in a `History<Bearers>` when a message affects the bearers.
+- `refresh_display` is the single writer of the displayed state: it looks up `history.at(focused_index)`, so navigating backward restores the right state.
+- The BASE STATION / USER EQUIPMENT arrows light up only when the focused message is itself a state change (`history.changed_at(index)`).
 
 ### 14.2. Transitions
 
@@ -2150,8 +2329,74 @@ Transitions are declared in the `TRANSITIONS` table (`BearerTransition { message
 ### 14.3. Files Changed
 
 **New Files:**
-- `tramex/src/panels/bearer_status.rs` — Panel implementation and tests
+- `tramex/src/panels/bearer_status.rs` — Panel implementation
+- `tramex-tools/src/interface/cell_state/bearers.rs` — State machine, transitions and tests (moved from the panel)
 
 **Modified Files:**
 - `tramex/src/panels/mod.rs` — Registered `bearer_status` module
 - `tramex/src/event_system/integration.rs` — Subscribed `BearerStatusPanel`
+
+---
+
+## 15. Merged Logs
+
+### Implementation
+
+2026-12-11 : `tramex-merge` library and command line, merged-log reader, merged rows in the panels
+2026-12-15 : Merge window in the application
+
+### 15.1. Overview
+
+The same session is often logged by several Nodes: the gNB, the UE and the core (MME/AMF). `tramex-merge` combines these Captures into one log that Tramex opens like any other. The gNB Capture is the **Backbone**: it is the only required one, and its order is kept. The UE and core Captures are optional, independently of each other.
+
+The terms are defined in `GLOSSARY.md`, the file format in [Log File Format](./amarisoft-resources/log_file_format.md#tramex-merged-log), and the usage in the [User Guide](./user_guide.md#merging-ue-gnb-and-core-captures).
+
+### 15.2. Merger (`tramex-merge`)
+
+The crate is a library (`merge(ue, gnb, mme, &MergeOptions) -> Result<MergeOutput, MergeError>`) that works on text only, with a thin command line on top. The application calls the same function.
+
+1. **Cell check**: the gNB header must describe its cell (PCI, ARFCN, numerology 0 or 1). A UE header that describes another cell stops the merge.
+2. **Clock offset** (`offset.rs`): estimated from the rows both Nodes logged (PHY rows for the UE, NGAP PDUs for the core). It is accepted only if one 10 ms cluster holds more than half of the candidates, covers enough distinct occasions and has no serious rival. Otherwise the merge stops and asks for the offset.
+3. **Anchors**: pairs of rows recording the same event.
+   - PHY (`phy.rs`): PDSCH, PUSCH, PDCCH, PUCCH and PRACH with the same slot, RNTI and identity fields (PRBs, symbols, HARQ process...), at most 10 ms apart. CRC, ACK and power are observations and are not compared.
+   - NGAP (`ngap.rs`): same payload, at most 20 ms apart.
+   - An ambiguous pair is left unmerged.
+4. **Output**: an Anchor becomes one **Merged row**, the gNB row plus the fields of the other Node (`ue_line=`, `ue_<key>=`, `mme_line=`...). The other UE and core rows are placed by corrected time between the Anchors around them, in their own Capture order. PHY rows get `hfn=`, the SFN epoch.
+
+### 15.3. Reading a Merged Log (`interface_file/merged.rs`)
+
+The first line (`# TRAMEX-MERGED 1`) identifies a merged log. The prefix of each row is removed before parsing and kept in `Trace::merged` (`MergedContext`: Node, original line, counterpart, other fields), so the layer parsers are unchanged. A merged log is read in one batch.
+
+`Trace::node()` gives the Node that logged a row, and `Trace::is_backbone()` is true for gNB rows and for every row of a regular log.
+
+### 15.4. Merged Rows in the Application
+
+- Association: per Node (section 7.4.4).
+- `CellState`: gNB rows only, except the PDCCH section (section 6.10).
+- HARQ, Resource Blocks and Power panels place rows with the `hfn` of the merger instead of tracking it. A HARQ arrow also shows the UE's ACK bits when they differ, and its CRC verdict.
+- Chronographs read `TO` / `FROM` from the Node that logged the row, and draw one arrow per Merged row.
+
+### 15.5. Merge Window (`merge_window.rs`)
+
+The **Merge** button of the menu bar is always available: no source needs to be open.
+
+- One `CaptureSlot` per input: chosen file, file dialog in progress, read error, and offset field for the UE and the core. An empty offset is estimated. An offset typed for a Capture that is not chosen is ignored.
+- The **Merge** button only needs the gNB Capture. Changing an input drops the previous result.
+- File dialogs, the merge and the save run in a `Promise`: on a thread in the native version. The web version has no thread, so the page freezes while it merges.
+- The window shows the `MergeReport`, the same as the command line prints. For `NoClockOffset`, the message asks to fill the offset field instead of naming the command line option.
+- **Open in Tramex** gives the merged text to `FrontEnd::open_file`, which closes the current source and hands a `FileHandler` already holding the file to the normal loading path. Nothing is written to disk.
+- **Save as…** writes the merged log. Unlike the command line, which never overwrites a file, it relies on the confirmation of the system's save dialog.
+
+### 15.6. Files Changed
+
+**New Files:**
+- `tramex-merge/` - Merger library and command line
+- `tramex-tools/src/interface/interface_file/merged.rs` - Marker, prefixes, `MergedContext`
+- `tramex/src/merge_window.rs` - Merge window
+- `tramex/src/state_window.rs` - Capture info window (section 3.6)
+
+**Modified Files:**
+- `tramex-tools/src/data.rs` - `Trace::merged`, `node()`, `is_backbone()`
+- `tramex/src/app.rs`, `tramex/src/frontend.rs` - Menu bar, `open_file`
+- `tramex/src/handlers/handler_file.rs` - `FileHandler::with_file`
+- `tramex/src/panels/{harq_panel,power_panel,resources_blocks,chronograph,chronograph_mac,panel_message}.rs` - Merged rows

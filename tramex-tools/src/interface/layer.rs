@@ -64,6 +64,10 @@ pub enum Layer {
 
     /// IP layer
     IP,
+
+    /// Layer tag with no dedicated parser, kept as a raw row (merged logs only)
+    #[serde(skip)]
+    Other(String),
 }
 
 impl FromStr for Layer {
@@ -91,6 +95,30 @@ impl FromStr for Layer {
             "TRX" => Ok(Layer::TRX),
             "IP" => Ok(Layer::IP),
             _ => Err(()),
+        }
+    }
+}
+
+impl Layer {
+    /// Layer of a bracketed header tag such as `[RRC]`. With `keep_unknown`, a
+    /// well-formed tag with no dedicated layer gives [`Layer::Other`] (merged logs only).
+    pub fn from_tag(tag: &str, keep_unknown: bool) -> Option<Layer> {
+        let inner = tag.trim_start_matches('[').trim_end_matches(']');
+        match Layer::from_str(inner) {
+            Ok(layer) => Some(layer),
+            Err(()) if keep_unknown && tag.len() > 2 && tag.starts_with('[') && tag.ends_with(']') => {
+                Some(Layer::Other(tag[1..tag.len() - 1].to_string()))
+            }
+            Err(()) => None,
+        }
+    }
+}
+
+impl Display for Layer {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            Layer::Other(tag) => write!(f, "{tag}"),
+            layer => write!(f, "{layer:?}"),
         }
     }
 }
@@ -255,6 +283,7 @@ impl Layers {
             Layer::COM => matches!(self.com, LayerLogLevel::Debug),
             Layer::TRX => matches!(self.trx, LayerLogLevel::Debug),
             Layer::IP => matches!(self.ip, LayerLogLevel::Debug),
+            Layer::Other(_) => true,
         }
     }
 

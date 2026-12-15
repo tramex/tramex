@@ -18,10 +18,15 @@ impl TraceMatcher {
     /// * `source_index` - Index of the source trace in the events vector
     /// * `events` - Reference to all traces
     /// * `rule` - The association rule to use for matching
-    /// * `perspective` - Node that produced the logs (UE/eNB/MME)
+    /// * `order` - [`CaptureOrder`] of `events`. A row of a merged log is searched
+    ///   among the rows of its own Node (Merged rows included), in that Node's
+    ///   Capture order; other Nodes' rows do not count in the window.
+    /// * `perspective` - Node that produced the logs (UE/eNB/MME). A row of a
+    ///   merged log uses its own Node instead.
     pub fn find_relative(
         source_index: usize,
         events: &[Trace],
+        order: &CaptureOrder,
         rule: &dyn AssociationRule,
         perspective: SourceLog,
     ) -> AssociationStatus {
@@ -34,6 +39,7 @@ impl TraceMatcher {
         if !rule.applies_to(source) {
             return AssociationStatus::NotApplicable;
         }
+        let perspective = source.node().unwrap_or(perspective);
 
         let direction = rule.preferred_direction(source, perspective);
         let mut steps = 0;
@@ -47,9 +53,9 @@ impl TraceMatcher {
         };
         let search = |backward: bool, steps: &mut usize| {
             if backward {
-                Self::search_backward(source_index, events, source, rule, steps)
+                Self::search_backward(source_index, events, order, rule, steps)
             } else {
-                Self::search_forward(source_index, events, source, rule, steps)
+                Self::search_forward(source_index, events, order, rule, steps)
             }
         };
         let mut found = search(backward_first, &mut steps);
@@ -58,78 +64,130 @@ impl TraceMatcher {
         }
 
         match found {
-            Some(idx) => {
-                // log::debug!(
-                //     "Relative found {:?}->{:?}: source={} relative={} steps={} direction={:?}",
-                //     rule.source_layer(),
-                //     rule.target_layer(),
-                //     source_index,
-                //     idx,
-                //     steps,
-                //     direction
-                // );
-                AssociationStatus::Found(vec![idx])
+            Some(idx) => AssociationStatus::Found(vec![idx]),
+            // The forward window reaches past the loaded events: the relative may come later
+            None if (!backward_first || fallback) && Self::rows_after(source_index, events, order) < rule.window_size() => {
+                AssociationStatus::Pending
             }
             None => {
-                // Forward window cut by the end of the loaded events: the relative may be in the
-                // next batch (searched again through the lookback), so don't log it as not found.
-                let searched_forward = !backward_first || fallback;
-                let batch_end_cut = searched_forward && source_index + rule.window_size() >= events.len();
-                if !batch_end_cut {
-                    log::debug!(
-                        "Relative search {:?}->{:?}: source={} not found after steps={} direction={:?}",
-                        rule.source_layer(),
-                        rule.target_layer(),
-                        source_index,
-                        steps,
-                        direction
-                    );
-                }
+                log::debug!(
+                    "Relative search {:?}->{:?}: source={} not found after steps={} direction={:?}",
+                    rule.source_layer(),
+                    rule.target_layer(),
+                    source_index,
+                    steps,
+                    direction
+                );
                 AssociationStatus::NotFound
             }
         }
     }
 
-    /// Search backward (previous traces) for a matching trace
+    /// Number of loaded rows after the source in its Capture order
+    fn rows_after(index: usize, events: &[Trace], order: &CaptureOrder) -> usize {
+        match order.rows_around(&events[index], index) {
+            Some((_, after)) => after.len(),
+            None => events.len() - index - 1,
+        }
+    }
+
+    /// Search backward (previous traces) for a matching trace among the
+    /// `window_size` rows before the source in its Capture order
     fn search_backward(
         index: usize,
+        events: &[Trace],
+        order: &CaptureOrder,
+        rule: &dyn AssociationRule,
+        steps: &mut usize,
+    ) -> Option<usize> {
+        match order.rows_around(&events[index], index) {
+            Some((before, _)) => Self::first_match(before.iter().rev().copied(), events, &events[index], rule, steps),
+            None => Self::first_match((0..index).rev(), events, &events[index], rule, steps),
+        }
+    }
+
+    /// Search forward (next traces) for a matching trace among the
+    /// `window_size` rows after the source in its Capture order
+    fn search_forward(
+        index: usize,
+        events: &[Trace],
+        order: &CaptureOrder,
+        rule: &dyn AssociationRule,
+        steps: &mut usize,
+    ) -> Option<usize> {
+        match order.rows_around(&events[index], index) {
+            Some((_, after)) => Self::first_match(after.iter().copied(), events, &events[index], rule, steps),
+            None => Self::first_match(index + 1..events.len(), events, &events[index], rule, steps),
+        }
+    }
+
+    /// First of the `window_size` candidates that matches the rule
+    fn first_match(
+        candidates: impl Iterator<Item = usize>,
         events: &[Trace],
         source: &Trace,
         rule: &dyn AssociationRule,
         steps: &mut usize,
     ) -> Option<usize> {
         let target_layer = rule.target_layer();
-        let window_size = rule.window_size();
-        let start = index.saturating_sub(window_size);
-        for idx in (start..index).rev() {
+        for idx in candidates.take(rule.window_size()) {
             *steps += 1;
             let candidate = &events[idx];
-
             if candidate.layer == target_layer && rule.matches(source, candidate) {
                 return Some(idx);
             }
         }
         None
     }
+}
 
-    /// Search forward (next traces) for a matching trace
-    fn search_forward(
-        index: usize,
-        events: &[Trace],
-        source: &Trace,
-        rule: &dyn AssociationRule,
-        steps: &mut usize,
-    ) -> Option<usize> {
-        let target_layer = rule.target_layer();
-        let window_size = rule.window_size();
-        let end = index.saturating_add(window_size).saturating_add(1).min(events.len());
-        for (idx, candidate) in events.iter().enumerate().take(end).skip(index + 1) {
-            *steps += 1;
-            if candidate.layer == target_layer && rule.matches(source, candidate) {
-                return Some(idx);
-            }
+/// The rows of each Node of a merged log in that Node's Capture order.
+///
+/// The merged log follows the gNB order, which can move UE rows (Merged rows
+/// included) relative to each other. Association runs on each Node's own Capture
+/// order, so every row gets the links it has when its Capture is loaded alone.
+/// Empty for ordinary logs, which are searched in file order.
+#[derive(Debug, Default)]
+pub struct CaptureOrder {
+    /// Per Node: its rows' event indices, by line in its Capture
+    rows: Vec<(SourceLog, Vec<usize>)>,
+    /// Per Node: for each event index, its position in that Node's rows
+    positions: Vec<(SourceLog, Vec<Option<usize>>)>,
+}
+
+impl CaptureOrder {
+    /// Index the rows of each Node found in `events`
+    pub fn new(events: &[Trace]) -> Self {
+        // Every row of a merged log carries its Node; ordinary logs have none.
+        if events.first().is_none_or(|trace| trace.merged.is_none()) {
+            return Self::default();
         }
-        None
+        let mut order = Self::default();
+        for node in [SourceLog::ENB, SourceLog::UE, SourceLog::MME] {
+            let mut rows: Vec<(usize, usize)> = events
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, trace)| trace.line_in(node).map(|line| (line, idx)))
+                .collect();
+            rows.sort_unstable();
+            let mut positions = vec![None; events.len()];
+            for (position, (_, idx)) in rows.iter().enumerate() {
+                positions[*idx] = Some(position);
+            }
+            order.rows.push((node, rows.into_iter().map(|(_, idx)| idx).collect()));
+            order.positions.push((node, positions));
+        }
+        order
+    }
+
+    /// The rows before and after `source` (at event `index`) in its Node's Capture
+    /// order, or `None` outside a merged log
+    fn rows_around(&self, source: &Trace, index: usize) -> Option<(&[usize], &[usize])> {
+        let node = source.node()?;
+        let (_, rows) = self.rows.iter().find(|(other, _)| *other == node)?;
+        let (_, positions) = self.positions.iter().find(|(other, _)| *other == node)?;
+        let position = (*positions.get(index)?)?;
+        Some((&rows[..position], &rows[position + 1..]))
     }
 }
 
