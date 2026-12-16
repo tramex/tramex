@@ -30,6 +30,26 @@ impl RRCParser {
     fn parse_lines(lines: &[String]) -> Vec<String> {
         lines.to_vec()
     }
+
+    /// RRC infos from the `CANAL: message` text of a trace.
+    ///
+    /// A trace with no direction and no canal is a note the Node logged about its RRC
+    /// layer (e.g. `NR band combinations`), not a message: it has no RRC infos.
+    /// `None` when a message has no canal or no canal message.
+    fn infos(direction: Direction, text: &str) -> Option<AdditionalInfos> {
+        let mut parts = text.split(':');
+        match (parts.next(), parts.next()) {
+            (Some(canal), Some(canal_msg)) if !canal.is_empty() && !canal_msg.is_empty() => {
+                Some(AdditionalInfos::RRCInfos(RRCInfos {
+                    direction,
+                    canal: canal.to_owned(),
+                    canal_msg: canal_msg.trim_start().to_owned(),
+                }))
+            }
+            (_, None) if direction == Direction::NA => Some(AdditionalInfos::None),
+            _ => None,
+        }
+    }
 }
 
 impl FileParser for RRCParser {
@@ -41,7 +61,6 @@ impl FileParser for RRCParser {
         }
         let direction_result = Direction::from_str(parts[2]);
         let binding: String = parts[5..].join(" ");
-        let concatenated: Vec<&str> = binding.split(':').collect();
         let direction = match direction_result {
             Ok(d) => d,
             Err(_) => {
@@ -51,17 +70,8 @@ impl FileParser for RRCParser {
                 ));
             }
         };
-        if concatenated.len() < 2 || concatenated[0].is_empty() || concatenated[1].is_empty() {
-            return Err(ParsingError::new(
-                "The canal and/or canal message could not be parsed".to_string(),
-                1,
-            ));
-        }
-        Ok(AdditionalInfos::RRCInfos(RRCInfos {
-            direction,
-            canal: concatenated[0].to_owned(),
-            canal_msg: concatenated[1].trim_start().to_owned(),
-        }))
+        Self::infos(direction, &binding)
+            .ok_or_else(|| ParsingError::new("The canal and/or canal message could not be parsed".to_string(), 1))
     }
 
     fn parse(lines: &[String]) -> Result<Trace, ParsingError> {
@@ -106,18 +116,8 @@ impl LayerParser for RRCParser {
             return Err(ParsingError::new("RRC: empty data lines".to_string(), 0));
         }
         let first_line = &data_lines[0];
-        let concatenated: Vec<&str> = first_line.split(':').collect();
-        if concatenated.len() < 2 || concatenated[0].is_empty() || concatenated[1].is_empty() {
-            return Err(ParsingError::new(
-                format!("RRC: cannot parse canal:message from '{}'", first_line),
-                0,
-            ));
-        }
-        Ok(AdditionalInfos::RRCInfos(RRCInfos {
-            direction: header.direction.clone(),
-            canal: concatenated[0].to_owned(),
-            canal_msg: concatenated[1].trim_start().to_owned(),
-        }))
+        Self::infos(header.direction.clone(), first_line)
+            .ok_or_else(|| ParsingError::new(format!("RRC: cannot parse canal:message from '{}'", first_line), 0))
     }
 }
 
@@ -133,4 +133,37 @@ pub fn count_brackets(hay: &str) -> i16 {
         }
     }
     count
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::missing_panics_doc)]
+    use super::*;
+
+    fn parse(text: &str) -> Result<Trace, ParsingError> {
+        RRCParser::parse(&text.lines().map(str::to_string).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_note_without_direction_or_canal_is_kept_without_rrc_infos() {
+        for note in ["NR band combinations", "EUTRA band combinations", "Changing UE_ID to 0x1"] {
+            let trace = parse(&format!("10:34:59.115 [RRC] -  01a1 01 {note}\n        [\n        ]")).unwrap();
+            assert!(matches!(trace.additional_infos, AdditionalInfos::None), "{note}");
+            assert_eq!((trace.direction, trace.ue_id), (Direction::NA, Some(0x01a1)));
+            assert_eq!(trace.text.unwrap().len(), 3);
+        }
+    }
+
+    #[test]
+    fn a_message_still_needs_its_canal() {
+        assert!(parse("11:01:08.348 [RRC] DL    - 01 BCCH").is_err());
+        let trace = parse("10:34:59.115 [RRC] DL 01a1 01 DCCH-NR: RRC reconfiguration").unwrap();
+        let AdditionalInfos::RRCInfos(infos) = trace.additional_infos else {
+            panic!("no RRC infos")
+        };
+        assert_eq!(
+            (infos.canal.as_str(), infos.canal_msg.as_str()),
+            ("DCCH-NR", "RRC reconfiguration")
+        );
+    }
 }

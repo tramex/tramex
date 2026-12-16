@@ -191,8 +191,9 @@ mod tests {
                 last_size_errors = errors.len();
             }
         }
-        let count_events = 11764;
-        let count_errors = 5;
+        // Includes the 5 RRC notes without a canal ("Changing UE_ID to 0x1")
+        let count_events = 11769;
+        let count_errors = 0;
         eprintln!("data: {:?}", f.data.events.len());
         eprintln!("count_events: {count_events:?}");
         eprintln!("errors: {:?}", errors.len());
@@ -201,13 +202,6 @@ mod tests {
         eprintln!("{} == {}", f.data.events.len(), count_events);
         assert!(f.data.events.len() == count_events);
         assert!(errors.len() == count_errors);
-        assert!(
-            errors
-                .last()
-                .unwrap()
-                .message
-                .contains("The canal and/or canal message could not be parsed")
-        );
     }
 
     #[test]
