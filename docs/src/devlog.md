@@ -1713,7 +1713,8 @@ response.on_hover_ui(|ui| {
 #### Implementation Date
 2026-03-12
 2026-09-01 - Added filtering by HARQ process and click-to-navigate  
-2026-12-11 - HARQ feedback of the focused trace highlighted (section 7.7), merged rows (section 15.4)
+2026-12-11 - HARQ feedback of the focused trace highlighted (section 7.7), merged rows (section 15.4)  
+2026-12-16 - UL and DL HARQ processes told apart in the filter, the legend and the colors (section 9.3)
 
 ### 9.0. Overview
 
@@ -1721,7 +1722,7 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 
 
 #### 9.0.1. Definitions
-- **ndi**: New Data Indicator, 0 = new data, 1 = redundant transmission
+- **ndi**: New Data Indicator. Its value alone means nothing: for a given UE and HARQ process, a toggled value announces new data, the same value a retransmission
 - **retx**: Retransmission count, 0 = first transmission, >0 = retransmission
 - **rv_idx**: Redundancy Version index, 0-3 for different redundancy versions
 - **crc**: Cyclic Redundancy Check, "OK" or "FAIL" for error detection
@@ -1754,14 +1755,15 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 │  PUSCH harq=0      ├───────────────►│  crc=OK           │
 │                    │                │                   │
 ├─────────────────────────────────────────────────────────┤
-│  HARQ: [0] [1] [2] ...              (color legend)      │
+│  Process DL: [0] [1] [2] ...        (color legend)      │
+│  Process UL: [0] [1] [2] ...                            │
 └─────────────────────────────────────────────────────────┘
 ```
 
 - **Vertical lifelines**: UE on left, BST on right
 - **Arrows**: Direction indicates UL (→) or DL (←)
 - **Labels**: Channel-specific info above each arrow
-- **Legend**: Shows active HARQ processes with their colors
+- **Legend**: Shows active HARQ processes with their colors, one row for DL and one for UL
 
 ### 9.2. Arrow Display
 
@@ -1770,13 +1772,13 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 | Channel | Label Format | Example |
 |---------|--------------|---------|
 | **PDCCH** | `PDCCH dci={format} ndi={} rv_idx={}` | `PDCCH dci=1_1 ndi=1 rv_idx=0` |
-| **PDSCH** | `PDSCH harq={} retx={} rv_idx={}` | `PDSCH harq=0 retx=0 rv_idx=0` |
-| **PUSCH** | `PUSCH harq={} retx={} rv_idx={} crc={}` | `PUSCH harq=0 retx=0 rv_idx=0 crc=OK` |
-| **PUCCH** | `PUCCH format={} {ACK/NACK}` | `PUCCH format=1 ACK` |
+| **PDSCH** | `PDSCH retx={} rv_idx={}` | `PDSCH retx=0 rv_idx=0` |
+| **PUSCH** | `PUSCH retx={} rv_idx={} crc={} ack={}` | `PUSCH retx=0 rv_idx=0 crc=OK ack=-` |
+| **PUCCH** | `PUCCH format={} ack={}` | `PUCCH format=1 ack=1` |
 
 #### 9.2.2. Color Coding
 
-- **HARQ Process Colors** : Each Harq gets its own color to help the diferenciation
+- **HARQ Process Colors** : Each process gets its own color, from two palettes of 16: `DL_HARQ_COLORS` and `UL_HARQ_COLORS`, the latter chosen away from the former.
 - **PUCCH**: Uses neutral theme color (no HARQ process ID)
 - **Focused arrow**: Highlighted with semi-transparent background bar
 - Support Theme Colors
@@ -1798,7 +1800,11 @@ The panel automatically filters out non-HARQ events:
 | PDCCH without `harq_process` | DCI 1_0 for SIB (no HARQ) |
 | PRACH | Random access, not HARQ |
 
-If one harq process has been selected, only the corresponding arrows will appear in the panel.
+If one HARQ process has been selected, only the corresponding arrows will appear in the panel.
+
+UL and DL HARQ processes are numbered apart, so a process is a `HarqProcess { way, id }` and not only its number. The way is the one of the **data**, not of the arrow: a PDCCH is always sent in DL, but its process is UL when its DCI is `0_x` (it schedules a PUSCH) and DL otherwise (`HarqProcess::scheduled_by`).
+
+The process filtered on stays in the legend even when none of the arrows kept belongs to it, so that the filter can always be cleared. Processes of different UEs are not told apart.
 
 ### 9.4. PHY Trace Parsing
 

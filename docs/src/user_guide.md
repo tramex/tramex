@@ -458,8 +458,8 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 
 **Layout:**
 - Two vertical lifelines: **UE** and **BST**
-- Arrows colored by HARQ process number (0-15)
-- Legend shows active HARQ processes with their colors
+- Arrows colored by HARQ process (0-15), with different colors for DL and UL
+- Legend shows active HARQ processes with their colors, DL on the first row and UL on the second
 
 **Supported channels:**
 | Channel | Direction | Role |
@@ -471,13 +471,15 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 
 **Arrow labels:**
 - **PDCCH**: `PDCCH dci={format} ndi={} rv_idx={}`
-- **PDSCH**: `PDSCH harq={} retx={} rv_idx={}`
-- **PUSCH**: `PUSCH harq={} retx={} rv_idx={} crc={OK/KO} {ACK/NACK}`
-- **PUCCH**: `PUCCH format={} {ACK/NACK}`
+- **PDSCH**: `PDSCH retx={} rv_idx={}`
+- **PUSCH**: `PUSCH retx={} rv_idx={} crc={OK/KO} ack={bits}`
+- **PUCCH**: `PUCCH format={} ack={bits}`
+
+The color of the arrow gives its HARQ process (see the legend). UL and DL processes are numbered apart: UL 3 and DL 3 have nothing in common, and each has its own color. A PDCCH belongs to the process of the data it schedules: UL for DCI `0_x` (PUSCH), DL for DCI `1_x` (PDSCH).
 
 **Filtering:**
 - Automatically filters out non-HARQ events (MIB/SIB broadcasts, CSI-only PUCCH)
-- It is possible to filter by HARQ process to better understand the sequence
+- Click a process in the legend to show only its PDCCH and PDSCH (DL) or PUSCH (UL); click it again to show everything
 
 **Features:**
 - Color-coded HARQ processes for easy tracking

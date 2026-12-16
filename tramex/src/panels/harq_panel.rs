@@ -1,12 +1,13 @@
 //! HARQ Panel
 //!
 //! Displays a chronograph-like timeline of PHY events (PDCCH, PDSCH, PUSCH, PUCCH),
-//! colored by HARQ process number. The focused event arrow is highlighted.
+//! colored by HARQ process number, with the UL and DL processes apart. The focused event arrow is highlighted.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
 use crate::panels::{HfnTracker, NAVIGATE_REQUEST_ID};
 use crate::theme::{ArrowColors, ThemeColors};
 use egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
+use std::collections::BTreeSet;
 use tramex_tools::{
     data::{AdditionalInfos, Trace},
     errors::TramexError,
@@ -18,8 +19,8 @@ use tramex_tools::{
 /// Default maximum number of arrows kept in the buffer
 pub const DEFAULT_MAX_ARROWS: usize = 100;
 
-/// HARQ process color palette (16 colors for HARQ 0-15)
-const HARQ_COLORS: [Color32; 16] = [
+/// Colors of the DL HARQ processes 0-15
+const DL_HARQ_COLORS: [Color32; 16] = [
     Color32::from_rgb(230, 25, 75),   // 0  Red
     Color32::from_rgb(60, 180, 75),   // 1  Green
     Color32::from_rgb(0, 130, 200),   // 2  Blue
@@ -38,9 +39,71 @@ const HARQ_COLORS: [Color32; 16] = [
     Color32::from_rgb(255, 215, 180), // 15 Apricot
 ];
 
-/// Get the color for a HARQ process number
-fn harq_color(harq: u8) -> Color32 {
-    HARQ_COLORS[(harq as usize) % HARQ_COLORS.len()]
+/// Colors of the UL HARQ processes 0-15, chosen away from the DL ones
+const UL_HARQ_COLORS: [Color32; 16] = [
+    Color32::from_rgb(135, 15, 255),  // 0 Violet
+    Color32::from_rgb(165, 60, 120),  // 1 Plum
+    Color32::from_rgb(0, 225, 0),     // 2 Bright green
+    Color32::from_rgb(0, 105, 255),   // 3 Azure
+    Color32::from_rgb(255, 90, 0),    // 4 Vivid orange
+    Color32::from_rgb(255, 0, 150),   // 5 Hot pink
+    Color32::from_rgb(255, 135, 120), // 6 Salmon
+    Color32::from_rgb(120, 90, 180),  // 7 Slate purple
+    Color32::from_rgb(255, 135, 240), // 8 Orchid
+    Color32::from_rgb(150, 90, 90),   // 9 Dusty rose
+    Color32::from_rgb(180, 210, 105), // 10 Pistachio
+    Color32::from_rgb(90, 105, 60),   // 11 Moss
+    Color32::from_rgb(240, 195, 105), // 12 Gold
+    Color32::from_rgb(15, 195, 240),  // 13 Sky
+    Color32::from_rgb(255, 105, 150), // 14 Rose
+    Color32::from_rgb(0, 180, 135),   // 15 Emerald
+];
+
+/// Way the data of a HARQ process goes
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum HarqWay {
+    /// PDSCH data
+    Dl,
+    /// PUSCH data
+    Ul,
+}
+
+/// A HARQ process. UL and DL processes are numbered apart: UL 3 and DL 3 have
+/// nothing in common.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct HarqProcess {
+    /// Way of the data
+    way: HarqWay,
+    /// Process number
+    id: u8,
+}
+
+impl HarqProcess {
+    /// Process `id` of the data a PDCCH with format `dci` schedules: PUSCH for
+    /// `0_x`, PDSCH otherwise. The PDCCH itself is always sent in DL.
+    fn scheduled_by(dci: &str, id: u8) -> Self {
+        let way = if dci.starts_with('0') { HarqWay::Ul } else { HarqWay::Dl };
+        Self { way, id }
+    }
+
+    /// Color of the process, different in UL and DL
+    fn color(self) -> Color32 {
+        let colors = match self.way {
+            HarqWay::Dl => &DL_HARQ_COLORS,
+            HarqWay::Ul => &UL_HARQ_COLORS,
+        };
+        colors[usize::from(self.id) % colors.len()]
+    }
+}
+
+impl std::fmt::Display for HarqProcess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let way = match self.way {
+            HarqWay::Ul => "UL",
+            HarqWay::Dl => "DL",
+        };
+        write!(f, "{way} {}", self.id)
+    }
 }
 
 /// Sort key for chronological ordering: (HFN, frame, slot)
@@ -55,8 +118,8 @@ struct HarqArrow {
     direction: Direction,
     /// Channel type
     _channel_type: PHYChannelType,
-    /// HARQ process number (None for PUCCH which has no direct harq id)
-    harq: Option<u8>,
+    /// HARQ process (None for PUCCH which has no direct harq id)
+    harq: Option<HarqProcess>,
     /// Label text displayed on the arrow
     label: String,
     /// Whether the gNB and the UE logged different HARQ feedback for this
@@ -172,7 +235,7 @@ impl HarqArrow {
                     fmt_opt(*ndi),
                     fmt_opt(*rv_idx)
                 );
-                (*harq_process, label)
+                (harq_process.map(|id| HarqProcess::scheduled_by(dci, id)), label)
             }
             PHYChannelData::Pdsch { retx, rv_idx, crc, .. } => {
                 let label = format!(
@@ -183,7 +246,7 @@ impl HarqArrow {
                     fmt_opt(*rv_idx),
                     ue.dl_crc(*crc),
                 );
-                (phy.harq, label)
+                (phy.harq.map(|id| HarqProcess { way: HarqWay::Dl, id }), label)
             }
             PHYChannelData::Pusch {
                 retx, rv_idx, crc, ack, ..
@@ -203,7 +266,7 @@ impl HarqArrow {
                     crc_str,
                     feedback,
                 );
-                (phy.harq, label)
+                (phy.harq.map(|id| HarqProcess { way: HarqWay::Ul, id }), label)
             }
             PHYChannelData::Pucch { format, ack, .. } => {
                 // Skip PUCCH without HARQ feedback (SR-only, CSI-only)
@@ -255,9 +318,10 @@ pub struct HarqPanel {
     #[serde(skip)]
     hfn_tracker: HfnTracker,
 
-    /// HARQ process id currently used to filter the timeline (None = show all).
-    /// Toggled by clicking a HARQ id in the legend.
-    filter_harq: Option<u8>,
+    /// HARQ process currently used to filter the timeline (None = show all).
+    /// Toggled by clicking a process in the legend.
+    #[serde(skip)]
+    filter_harq: Option<HarqProcess>,
 
     /// Maximum number of arrows kept in the buffer (from Parameters)
     #[serde(skip)]
@@ -374,12 +438,7 @@ impl HarqPanel {
         ui.separator();
 
         // Apply HARQ filter (None = show all)
-        let filter_harq = self.filter_harq;
-        let displayed: Vec<&HarqArrow> = self
-            .arrows
-            .iter()
-            .filter(|a| filter_harq.is_none_or(|f| a.harq == Some(f)))
-            .collect();
+        let displayed = self.displayed();
 
         // ── Scrollable arrow area ──
         let scroll_height = ui.available_height();
@@ -443,7 +502,7 @@ impl HarqPanel {
                 };
 
                 // Color by HARQ process
-                let base_color = arrow.harq.map(harq_color).unwrap_or(theme.text_weak); // PUCCH: neutral color
+                let base_color = arrow.harq.map(HarqProcess::color).unwrap_or(theme.text_weak); // PUCCH: neutral color
                 let is_dark = ui.visuals().dark_mode;
 
                 // Focused: highlight bar + contrasting arrow/text
@@ -488,11 +547,12 @@ impl HarqPanel {
                 // Label text above arrow; a feedback mismatch is marked in the
                 // error color unless the arrow is highlighted
                 let text_pos = Pos2::new((from_x + to_x) / 2.0, y - 10.0);
-                let (label, label_color) = if arrow.feedback_mismatch {
-                    let color = if is_current || is_related { label_color } else { theme.error };
-                    (format!("{} (mismatch)", arrow.label), color)
+                let mut label = arrow.label.clone();
+                let label_color = if arrow.feedback_mismatch {
+                    label.push_str(" (mismatch)");
+                    if is_current || is_related { label_color } else { theme.error }
                 } else {
-                    (arrow.label.clone(), label_color)
+                    label_color
                 };
                 painter.text(
                     text_pos,
@@ -512,45 +572,63 @@ impl HarqPanel {
         self.should_scroll = false;
     }
 
-    /// Draw a compact HARQ color legend. Clicking a HARQ id toggles filtering the
-    /// timeline to only that process (click again, or the active one, to clear).
+    /// HARQ processes the legend lists, in order: those of the arrows kept, and the
+    /// one filtered on, so that its filter can always be cleared
+    fn legend_processes(&self) -> BTreeSet<HarqProcess> {
+        self.arrows.iter().filter_map(|a| a.harq).chain(self.filter_harq).collect()
+    }
+
+    /// Draw a compact HARQ color legend, one row for DL and one for UL. Clicking a
+    /// process toggles filtering the timeline to only that process (click again to clear).
     fn draw_legend(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.label("HARQ:");
-            // Determine which HARQ IDs are actually present
-            let mut seen: Vec<u8> = self.arrows.iter().filter_map(|a| a.harq).collect();
-            seen.sort();
-            seen.dedup();
-            for h in seen {
-                let color = harq_color(h);
-                let is_active = self.filter_harq == Some(h);
-                let is_dimmed = self.filter_harq.is_some() && !is_active;
-
-                let (response, painter) = ui.allocate_painter(Vec2::new(30.0, 16.0), Sense::click());
-                let r = response.rect;
-
-                let swatch_color = if is_dimmed { color.linear_multiply(0.3) } else { color };
-                painter.rect_filled(r, 3.0, swatch_color);
-
-                // Use theme text color for dark mode compatibility
-                let text_color = ui.visuals().strong_text_color();
-                painter.text(
-                    r.center(),
-                    egui::Align2::CENTER_CENTER,
-                    format!("{}", h),
-                    egui::FontId::proportional(10.0),
-                    text_color,
-                );
-
-                if response.clicked() {
-                    self.filter_harq = if is_active { None } else { Some(h) };
+        let processes = self.legend_processes();
+        for (way, name) in [(HarqWay::Dl, "Process DL:"), (HarqWay::Ul, "Process UL:")] {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(name);
+                for process in processes.iter().filter(|process| process.way == way) {
+                    self.draw_legend_process(ui, *process);
                 }
-                if response.hovered() {
-                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                    response.on_hover_text(format!("Filter timeline to HARQ {}", h));
-                }
-            }
-        });
+            });
+        }
+    }
+
+    /// Draw the legend button of one process
+    fn draw_legend_process(&mut self, ui: &mut egui::Ui, process: HarqProcess) {
+        let color = process.color();
+        let is_active = self.filter_harq == Some(process);
+        let is_dimmed = self.filter_harq.is_some() && !is_active;
+
+        let (response, painter) = ui.allocate_painter(Vec2::new(30.0, 16.0), Sense::click());
+        let r = response.rect;
+
+        let swatch_color = if is_dimmed { color.linear_multiply(0.3) } else { color };
+        painter.rect_filled(r, 3.0, swatch_color);
+
+        // Use theme text color for dark mode compatibility
+        let text_color = ui.visuals().strong_text_color();
+        painter.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            process.id.to_string(),
+            egui::FontId::proportional(10.0),
+            text_color,
+        );
+
+        if response.clicked() {
+            self.filter_harq = if is_active { None } else { Some(process) };
+        }
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            response.on_hover_text(format!("Filter timeline to HARQ {process}"));
+        }
+    }
+
+    /// Arrows of the process filtered on (every arrow without a filter)
+    fn displayed(&self) -> Vec<&HarqArrow> {
+        self.arrows
+            .iter()
+            .filter(|a| self.filter_harq.is_none_or(|process| a.harq == Some(process)))
+            .collect()
     }
 }
 
@@ -812,5 +890,52 @@ mod tests {
         );
         assert_eq!(arrow.label, "208:8 PUSCH retx=0 rv_idx=0 crc=KO ack=111 ue_ack=101");
         assert!(arrow.feedback_mismatch);
+    }
+
+    /// A panel holding a DL grant, its PDSCH, an UL grant and its PUSCH, all on process 3
+    fn panel_on_process_3() -> HarqPanel {
+        let events = crate::panels::tests::load_log(
+            "10:34:51.300 [PHY] DL 019f 01 479f   204.5 PDCCH: ss_id=2 cce_index=2 al=2 dci=1_1 k1=4\n\tharq_process=3\n\tndi1=1\n\trv_idx1=0\n\
+             10:34:51.301 [PHY] DL 019f 01 479f   204.5 PDSCH: harq=3 prb=0:2 symb=1:13 k1=4 CW0: tb_len=241 mod=8 rv_idx=0 cr=0.91 retx=0\n\
+             10:34:51.302 [PHY] DL 019f 01 479f   204.5 PDCCH: ss_id=2 cce_index=14 al=2 dci=0_1 k2=4\n\tharq_process=3\n\tndi=1\n\trv_idx=0\n\
+             10:34:51.305 [PHY] UL 019f 01 479f   204.9 PUSCH: harq=3 prb=3 symb=0:14 CW0: tb_len=141 mod=8 rv_idx=0 cr=0.92 retx=0 crc=OK\n",
+        );
+        let mut panel = HarqPanel::new();
+        panel.rebuild_window(&events, 0);
+        assert_eq!(panel.arrows.len(), 4);
+        panel
+    }
+
+    #[test]
+    fn the_same_process_number_is_two_processes_in_ul_and_dl() {
+        let mut panel = panel_on_process_3();
+        let processes: Vec<String> = panel.legend_processes().iter().map(ToString::to_string).collect();
+        assert_eq!(processes, ["DL 3", "UL 3"]);
+
+        let mut rows = |way| {
+            panel.filter_harq = Some(HarqProcess { way, id: 3 });
+            panel.displayed().iter().map(|a| a.trace_index).collect::<Vec<_>>()
+        };
+        // Each grant goes with the data it schedules, though both PDCCHs are sent in DL
+        assert_eq!(rows(HarqWay::Dl), [0, 1]);
+        assert_eq!(rows(HarqWay::Ul), [2, 3]);
+    }
+
+    #[test]
+    fn every_process_has_its_own_color() {
+        let colors: std::collections::HashSet<Color32> = [HarqWay::Dl, HarqWay::Ul]
+            .into_iter()
+            .flat_map(|way| (0..16).map(move |id| HarqProcess { way, id }.color()))
+            .collect();
+        assert_eq!(colors.len(), 32);
+    }
+
+    #[test]
+    fn a_filter_stays_in_the_legend_when_its_process_has_no_arrow() {
+        let mut panel = panel_on_process_3();
+        let process = HarqProcess { way: HarqWay::Ul, id: 9 };
+        panel.filter_harq = Some(process);
+        assert!(panel.displayed().is_empty());
+        assert!(panel.legend_processes().contains(&process));
     }
 }
