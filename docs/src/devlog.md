@@ -895,7 +895,7 @@ Application.update()
 2025-01-11 : NAS/RRC and NGAP/NAS relations  
 2026-12-02 : PHY carrier relations (MAC/RLC/PDCP/RRC/NAS → PHY), frame:slot on chronograph arrows, carrier focus in radio panels  
 2026-12-11 : `Associator` with pending searches (7.4.3), HARQ feedback links (7.7), association per Node in merged logs (7.4.4)  
-2026-12-16 : Scheduling links, PDCCH → PDSCH/PUSCH (7.8)
+2026-12-16 : Scheduling links, PDCCH → PDSCH/PUSCH (7.8); PHY carriers searched by time (7.1.2)
 
 ### 7.0. Overview
 A flexible, rule-based system for linking related protocol messages across layers, enabling visibility into parent/child relationships between traces.
@@ -956,16 +956,25 @@ The `direction` already present in `AdditionalInfos` variants is unchanged.
 Associations are found by searching within a **configurable window** around the source trace:
 
 ```
-         ←── window_size ──→            ←── window_size ──→
+         ←──── window ────→              ←──── window ────→
     [...][candidate][candidate][SOURCE][candidate][candidate][...]
               <-                    ↑                  ->
          search_backward      current trace      search_forward
 ```
 
-- **Default window**: 10 traces in each direction (NAS/RRC, NGAP/NAS)
-- **PHY window**: 32 traces (`PHY_SEARCH_WINDOW`). A window of 10 was too narrow: in `gnb-64.log`, a UL PDCP is logged 12 traces after its PUSCH, with DL RLC/MAC/PDCCH traces in between. The layer check runs first, so a larger window stays cheap.
-- **Efficiency**: Avoids scanning entire event list. 
-- **Configurable**: Each rule can override `window_size()`; both windows can be changed at runtime in **Settings → Parameters** (`AssociationRules::with_windows(protocol_window, phy_window)`).
+- **Protocol window**: 24 traces in each direction (`ASSOCIATION_SEARCH_WINDOW`, NAS/RRC and NGAP/NAS). NGAP, NAS and RRC are matched on the NAS bytes, so a far trace cannot be taken by mistake.
+- **PHY window**: 50 ms in each direction (`PHY_CARRIER_WINDOW_MS`), whatever the number of traces in between.
+- **Configurable**: each rule gives its `window()`, a `SearchWindow::Traces` or `SearchWindow::Milliseconds`. Both can be changed at runtime in **Settings → Parameters** (`AssociationRules::with_windows(protocol_window, phy_window_ms)`).
+
+**Why the PHY window is a time** (since 2026-12-16, it was 64 traces before). Nothing in a MAC, RLC or PDCP trace names its PUSCH/PDSCH: the nearest one is taken, so the distance is the only guard against a wrong link. A number of traces is a poor one:
+
+- *Too short under load*: a UE logs each packet on several layers (IP, PROD, PDCP, RLC) before the one PUSCH that carries them all. In `full/ue-export.log`, 969 messages had their PUSCH more than 64 traces away, yet at most 27 ms later.
+- *Too long when idle*: when the right PUSCH/PDSCH is not in the log, 64 traces can span seconds. An RRC setup of `gnb-test-1.log` was linked to a PDSCH sent 2 s later.
+
+On the Captures we have, plausible links are at most 27 ms long and the next ones start at 63 ms.
+A longer window costs almost nothing, since the search stops at the first carrier.
+
+The two timestamps are compared on the gNB's clock: in a merged log a Merged row has the gNB's timestamp, so the offsets of `# Tramex-Inputs:` (`FileMetadata::clock_offsets`) are added to the other Nodes' rows. The gap is taken modulo one day, for Captures that run over midnight.
 
 #### 7.1.3. Preferred Direction
 
@@ -1053,13 +1062,13 @@ pub trait AssociationRule {
     fn target_layer(&self) -> Layer;
 
     // Skip the search for this source trace (returns NotApplicable)
-    fn applies_to(&self, source: &Trace) -> bool { true }
+    fn applies_to(&self, source: &Trace, perspective: SourceLog) -> bool { true }
     
     // Core matching logic
     fn matches(&self, source: &Trace, candidate: &Trace) -> bool;
     
     // Search behavior
-    fn window_size(&self) -> usize { 10 }
+    fn window(&self) -> SearchWindow { SearchWindow::Traces(24) }
     fn preferred_direction(&self, source: &Trace) -> SearchDirection;
     
     // Filtering
@@ -1187,7 +1196,7 @@ Without a carrier (no PHY logging, MIB, NGAP, GTPU…), behaviour is the same as
 | Source Layer | NAS |
 | Target Layer | RRC |
 | `source_is_child` | `true` (NAS is child) |
-| Window Size | 10 |
+| Window | 24 traces |
 | Matching | Binary comparison (first 10 bytes) |
 | Valid Source | All NAS messages |
 | Valid Target | `dl information transfer`, `ul information transfer`, `rrc setup complete`, `rrc reconfiguration` |
@@ -1198,7 +1207,7 @@ Without a carrier (no PHY logging, MIB, NGAP, GTPU…), behaviour is the same as
 | Source Layer | NGAP |
 | Target Layer | NAS |
 | `source_is_child` | `false` (NGAP is parent) |
-| Window Size | 10 |
+| Window | 24 traces |
 | Matching | Binary comparison (first 14 bytes) |
 | Valid Source | `initial ue message`, `downlink nas transport`, `uplink nas transport`, `initial context setup request` |
 | Valid Target | All NAS messages |
@@ -1211,9 +1220,9 @@ One generic rule, registered once per source layer (MAC, RLC, PDCP, RRC, NAS). R
 | Source Layer | MAC, RLC, PDCP, RRC, NAS |
 | Target Layer | PHY |
 | `source_is_child` | `true` (PHY is parent) |
-| Window Size | 32 (`PHY_SEARCH_WINDOW`) |
+| Window | 50 ms (`PHY_CARRIER_WINDOW_MS`) |
 | Search | UL/TO → `BackwardOnly`, DL/FROM → `ForwardOnly` |
-| Skipped (`applies_to`) | Traces without direction, RRC MIB (`BCCH-BCH`, carried by PBCH which is not logged) |
+| Skipped (`applies_to`) | Traces without direction, RRC MIB (`BCCH-BCH`, carried by PBCH which is not logged), messages logged by the core (it has no radio) |
 
 Search ordering, confirmed on `gnb-64.log`:
 - **UL**: `PUSCH → MAC → RLC… → PDCP…` (gNB decodes the lower layer first)
@@ -1305,7 +1314,7 @@ Known gap: a Msg3 is scheduled by the RAR and not by a PDCCH, so it shows *not f
 
 **Modified for PHY carrier relations:**
 - `tramex-tools/src/data.rs`, `tramex-tools/src/interface/parser/mod.rs` - `Trace::direction`, `Trace::ue_id`
-- `tramex-tools/src/interface/association/rules.rs` - `ToPhyRule`, `applies_to()`, `with_windows()`, `max_window_size()`
+- `tramex-tools/src/interface/association/rules.rs` - `ToPhyRule`, `applies_to()`, `with_windows()`, `SearchWindow`
 - `tramex-tools/tests/test_associations.rs` - `test_phy_associations`
 - `tramex/src/panels/mod.rs` - `without_phy`, `phy_frame_slot`, `focus_phy`
 - `tramex/src/panels/chronograph.rs`, `chronograph_mac.rs` - `frame:slot` arrow prefix, PHY filtered from highlighting

@@ -69,7 +69,7 @@ impl Data {
 
         // Try each applicable rule
         let applicable_rules = rules.rules_for_layer(&layer);
-        let order = CaptureOrder::new(&self.events);
+        let order = CaptureOrder::new(&self.events, self.metadata.clock_offsets);
         for rule in applicable_rules {
             let status = TraceMatcher::find_relative(index, &self.events, &order, rule, rules.perspective());
 

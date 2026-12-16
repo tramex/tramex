@@ -634,8 +634,8 @@ The **Parameters** tab exposes runtime values that used to be hard-coded constan
 | File batch size | 100 | Events parsed per batch when loading a file |
 | WebSocket max request size | 1024 | Max events per `log_get` request (64–4096) |
 | WebSocket history | 12 h | How far back the server is asked for logs — applies to the next request |
-| NAS/RRC and NGAP/NAS window | 10 | Traces searched in each direction to link NAS with its RRC/NGAP message — applies to newly computed relations |
-| PHY relation window | 32 | Traces searched in each direction to link MAC/RLC/PDCP/RRC/NAS with the PHY trace carrying it — applies to newly computed relations |
+| NAS/RRC and NGAP/NAS window | 24 traces | Traces searched in each direction to link NAS with its RRC/NGAP message — applies to newly computed relations |
+| PHY relation window | 50 ms | Longest time between a MAC/RLC/PDCP/RRC/NAS message and the PDSCH/PUSCH carrying it (1–1000 ms). A longer window can link messages to the wrong PDSCH/PUSCH — applies to newly computed relations |
 
 ---
 

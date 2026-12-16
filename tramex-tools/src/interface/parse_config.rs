@@ -26,6 +26,36 @@ impl fmt::Display for Technology {
     }
 }
 
+/// What to add to each Node's timestamps in a merged log to get the gNB's clock, in ms.
+/// All 0 outside merged logs, where every row has the same clock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ClockOffsets {
+    /// Offset of the UE's clock
+    pub ue_ms: i64,
+    /// Offset of the core's clock
+    pub mme_ms: i64,
+}
+
+impl ClockOffsets {
+    /// Offsets of a `# Tramex-Inputs:` header line; 0 for a Capture that was not given
+    fn from_merge_inputs(json: &serde_json::Value) -> Self {
+        let offset = |key: &str| json.get(key).and_then(serde_json::Value::as_i64).unwrap_or(0);
+        Self {
+            ue_ms: offset("ue_offset_ms"),
+            mme_ms: offset("mme_offset_ms"),
+        }
+    }
+
+    /// Offset of the clock of `node`
+    pub fn of(&self, node: Option<SourceLog>) -> i64 {
+        match node {
+            Some(SourceLog::UE) => self.ue_ms,
+            Some(SourceLog::MME) => self.mme_ms,
+            _ => 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 /// File metadata extracted from header comments
 pub struct FileMetadata {
@@ -76,6 +106,9 @@ pub struct FileMetadata {
 
     /// Node that produced the logs (perspective for association search)
     pub source: Option<SourceLog>,
+
+    /// Clock offsets of the Nodes of a merged log
+    pub clock_offsets: ClockOffsets,
 }
 
 impl FileMetadata {
@@ -97,6 +130,14 @@ impl FileMetadata {
             // Amarisoft JSON metadata line (kept aside, applied after the loop)
             if let Some(json) = trimmed.strip_prefix("# Metadata:") {
                 metadata_json = Some(json.trim().to_string());
+            }
+
+            // Clock offsets of a merged log
+            if let Some(json) = trimmed.strip_prefix("# Tramex-Inputs:") {
+                match serde_json::from_str(json) {
+                    Ok(json) => metadata.clock_offsets = ClockOffsets::from_merge_inputs(&json),
+                    Err(err) => log::warn!("Invalid JSON in '# Tramex-Inputs:' header line: {}", err),
+                }
             }
 
             // Parse connection type from Cell line

@@ -14,8 +14,8 @@ mod scheduling;
 pub use matcher::{CaptureOrder, TraceMatcher};
 pub use relation::{AssociationStatus, TraceRelation};
 pub use rules::{
-    ASSOCIATION_SEARCH_WINDOW, ASSOCIATION_SEARCH_WINDOW_PHY, AssociationRule, AssociationRules, NasToRrcRule,
-    SearchDirection, ToPhyRule,
+    ASSOCIATION_SEARCH_WINDOW, AssociationRule, AssociationRules, NasToRrcRule, PHY_CARRIER_WINDOW_MS, SearchDirection,
+    SearchWindow, ToPhyRule,
 };
 
 use std::collections::BTreeSet;
@@ -50,7 +50,8 @@ impl Associator {
     }
 
     /// Associate the traces loaded from `from` on, and search again the ones still
-    /// pending. `metadata` gives the capture's numerology (1 when unknown) and technology.
+    /// pending. `metadata` gives the capture's numerology (1 when unknown), technology and
+    /// clock offsets.
     ///
     /// Returns the traces loaded before `from` whose relation changed.
     pub fn advance(
@@ -62,7 +63,7 @@ impl Associator {
     ) -> Vec<usize> {
         self.slots_per_frame = slots_per_frame(metadata.dl_mu);
         let mut updated = BTreeSet::new();
-        let order = CaptureOrder::new(events);
+        let order = CaptureOrder::new(events, metadata.clock_offsets);
         let retried = std::mem::take(&mut self.pending);
         for index in retried.into_iter().chain(from..events.len()) {
             self.associate(index, events, rules, &order, &mut updated);

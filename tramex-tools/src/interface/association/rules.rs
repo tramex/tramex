@@ -9,9 +9,19 @@ use crate::interface::types::{Direction, SourceLog};
 /// direction for NAS→RRC / NGAP→NAS associations).
 pub const ASSOCIATION_SEARCH_WINDOW: usize = 24;
 
-/// Search window for the ToPhyRule (max number of traces between a higher-layer
-/// trace and the PHY trace that carries it). Must be >= the largest rule window_size.
-pub const ASSOCIATION_SEARCH_WINDOW_PHY: usize = 64;
+/// Search window for the ToPhyRule: how long before or after a higher-layer trace the
+/// PHY trace that carries it can be logged. A UE waiting for an UL grant takes up to
+/// 27 ms in our Captures; a trace further away carries something else.
+pub const PHY_CARRIER_WINDOW_MS: i64 = 50;
+
+/// How far from the source a rule searches, in each direction
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchWindow {
+    /// Number of traces
+    Traces(usize),
+    /// Time between the two traces, in milliseconds
+    Milliseconds(i64),
+}
 
 /// Preferred search direction when looking for related traces
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -80,9 +90,9 @@ pub trait AssociationRule: Send + Sync {
     /// The layer we're searching for (target layer)
     fn target_layer(&self) -> Layer;
 
-    /// Return false to skip the search entirely for this source trace.
-    /// Default: the source message must be in `valid_source_messages`.
-    fn applies_to(&self, source: &Trace) -> bool {
+    /// Return false to skip the search entirely for this source trace, logged by `perspective`.
+    /// Default: the source must be on the source layer.
+    fn applies_to(&self, source: &Trace, _perspective: SourceLog) -> bool {
         source.layer == self.source_layer()
     }
 
@@ -106,9 +116,9 @@ pub trait AssociationRule: Send + Sync {
         SearchDirection::for_relation(perspective, &direction, self.source_is_child())
     }
 
-    /// Get the window size (max number of traces to search in each direction)
-    fn window_size(&self) -> usize {
-        ASSOCIATION_SEARCH_WINDOW // Default window size for searching related traces
+    /// How far to search in each direction
+    fn window(&self) -> SearchWindow {
+        SearchWindow::Traces(ASSOCIATION_SEARCH_WINDOW)
     }
 
     /// Filter for valid source message names (if empty, all messages are valid).
@@ -158,8 +168,9 @@ impl AssociationRules {
         }
     }
 
-    /// Create rules with configurable protocol and PHY search windows
-    pub fn with_windows(protocol_window: usize, phy_window: usize) -> Self {
+    /// Create rules with configurable search windows: `protocol_window` traces for the
+    /// protocol rules, `phy_window_ms` milliseconds for the PHY rules
+    pub fn with_windows(protocol_window: usize, phy_window_ms: i64) -> Self {
         let mut nas = NasToRrcRule::new();
         nas.search_window = protocol_window;
         let mut ngap = NgapToNasRule::new();
@@ -168,7 +179,7 @@ impl AssociationRules {
         for layer in [Layer::MAC, Layer::RLC, Layer::PDCP, Layer::RRC, Layer::NAS] {
             rules.push(Box::new(ToPhyRule {
                 source: layer,
-                search_window: phy_window,
+                window_ms: phy_window_ms,
             }));
         }
         Self {
@@ -185,11 +196,6 @@ impl AssociationRules {
     /// Current log perspective
     pub fn perspective(&self) -> SourceLog {
         self.perspective
-    }
-
-    /// Largest search window across all rules
-    pub fn max_window_size(&self) -> usize {
-        self.rules.iter().map(|rule| rule.window_size()).max().unwrap_or(0)
     }
 
     /// Get all rules that apply to a given source layer
@@ -299,8 +305,8 @@ impl AssociationRule for NasToRrcRule {
         Layer::RRC
     }
 
-    fn window_size(&self) -> usize {
-        self.search_window
+    fn window(&self) -> SearchWindow {
+        SearchWindow::Traces(self.search_window)
     }
 
     fn valid_source_messages(&self) -> &[&str] {
@@ -311,7 +317,7 @@ impl AssociationRule for NasToRrcRule {
         self.valid_rrc_messages
     }
 
-    fn applies_to(&self, source: &Trace) -> bool {
+    fn applies_to(&self, source: &Trace, _perspective: SourceLog) -> bool {
         source.direction != Direction::NA
             && source.layer == self.source_layer()
             && message_allowed(source, self.valid_source_messages())
@@ -462,8 +468,8 @@ impl AssociationRule for NgapToNasRule {
         Layer::NAS
     }
 
-    fn window_size(&self) -> usize {
-        self.search_window
+    fn window(&self) -> SearchWindow {
+        SearchWindow::Traces(self.search_window)
     }
 
     fn valid_source_messages(&self) -> &[&str] {
@@ -478,7 +484,7 @@ impl AssociationRule for NgapToNasRule {
         false // NGAP is parent, NAS is child
     }
 
-    fn applies_to(&self, source: &Trace) -> bool {
+    fn applies_to(&self, source: &Trace, _perspective: SourceLog) -> bool {
         source.direction != Direction::NA
             && source.layer == self.source_layer()
             && message_allowed(source, self.valid_source_messages())
@@ -529,8 +535,8 @@ impl AssociationRule for NgapToNasRule {
 pub struct ToPhyRule {
     /// Source layer this rule applies to (MAC, RLC, PDCP, RRC or NAS).
     source: Layer,
-    /// Number of traces to search backward/forward for the PHY trace.
-    search_window: usize,
+    /// How long before/after the source to search for the PHY trace, in milliseconds.
+    window_ms: i64,
 }
 
 impl ToPhyRule {
@@ -538,7 +544,7 @@ impl ToPhyRule {
     pub fn new(source: Layer) -> Self {
         Self {
             source,
-            search_window: ASSOCIATION_SEARCH_WINDOW_PHY,
+            window_ms: PHY_CARRIER_WINDOW_MS,
         }
     }
 }
@@ -552,12 +558,16 @@ impl AssociationRule for ToPhyRule {
         Layer::PHY
     }
 
-    fn window_size(&self) -> usize {
-        self.search_window
+    fn window(&self) -> SearchWindow {
+        SearchWindow::Milliseconds(self.window_ms)
     }
 
-    fn applies_to(&self, source: &Trace) -> bool {
+    fn applies_to(&self, source: &Trace, perspective: SourceLog) -> bool {
         if source.layer != self.source_layer() {
+            return false;
+        }
+        // The core has no radio: it logs no PHY trace.
+        if perspective == SourceLog::MME {
             return false;
         }
         if source.direction == Direction::NA {

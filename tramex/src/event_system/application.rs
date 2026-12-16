@@ -83,7 +83,7 @@ impl Application {
         }
         let perspective = self.association_rules.perspective();
         self.association_rules =
-            AssociationRules::with_windows(params.relation_search_window, params.phy_relation_search_window);
+            AssociationRules::with_windows(params.relation_search_window, params.phy_relation_window_ms);
         self.association_rules.set_perspective(perspective);
         self.parameters = params.clone();
         self.event_bus.set_parameters(&self.parameters);
