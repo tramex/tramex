@@ -4,8 +4,8 @@
 //! colored by HARQ process number, with the UL and DL processes apart. The focused event arrow is highlighted.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::{HfnTracker, NAVIGATE_REQUEST_ID};
-use crate::theme::{ArrowColors, ThemeColors};
+use crate::panels::{HfnTracker, LinkKind, NAVIGATE_REQUEST_ID};
+use crate::theme::ThemeColors;
 use egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 use std::collections::BTreeSet;
 use tramex_tools::{
@@ -302,9 +302,10 @@ pub struct HarqPanel {
     #[serde(skip)]
     current_index: usize,
 
-    /// Rows highlighted as related to the focused trace (see [`related_rows`])
+    /// Rows highlighted as related to the focused trace, with their link to it (see
+    /// [`related_rows`])
     #[serde(skip)]
-    related: Vec<usize>,
+    related: Vec<(LinkKind, usize)>,
 
     /// Row the view is centred on: the focused trace, or the PHY trace carrying it
     #[serde(skip)]
@@ -478,7 +479,11 @@ impl HarqPanel {
             for (i, arrow) in displayed.iter().enumerate() {
                 let y = rect.top() + (i as f32 * arrow_height) + arrow_height / 2.0;
                 let is_current = arrow.trace_index == self.current_index;
-                let is_related = !is_current && self.related.contains(&arrow.trace_index);
+                let link = self
+                    .related
+                    .iter()
+                    .find(|(_, row)| !is_current && *row == arrow.trace_index)
+                    .map(|(kind, _)| *kind);
 
                 // Clickable row: navigate to this trace when clicked
                 let row_rect = Rect::from_min_max(
@@ -497,6 +502,9 @@ impl HarqPanel {
                 if row_response.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
+                if let Some(link) = link {
+                    row_response.on_hover_text_at_pointer(link.to_string());
+                }
 
                 // Arrow direction: UL = UE→BST, DL = BST→UE
                 let (from_x, to_x) = match arrow.direction {
@@ -508,31 +516,37 @@ impl HarqPanel {
                 let base_color = arrow.harq.map(HarqProcess::color).unwrap_or(theme.text_weak); // PUCCH: neutral color
                 let is_dark = ui.visuals().dark_mode;
 
-                // Focused: highlight bar + contrasting arrow/text
-                // Normal: harq-colored arrow, theme-aware label text
-                let (arrow_color, arrow_width, label_color) = if is_current {
-                    let highlight_bg = if is_dark {
-                        base_color.linear_multiply(0.3)
-                    } else {
-                        base_color.linear_multiply(0.15)
-                    };
+                // Every arrow keeps the color of its process.
+                // Focused: thick arrow on a highlight bar
+                // Related: the same, lighter, with the sign of the link on the side
+                let (arrow_width, label_color, highlight) = if is_current {
+                    (3.0, theme.text_strong, if is_dark { 0.3 } else { 0.15 })
+                } else if link.is_some() {
+                    (2.5, theme.text_strong, if is_dark { 0.1 } else { 0.06 })
+                } else {
+                    (1.5, theme.text, 0.0)
+                };
+                if highlight > 0.0 {
                     let highlight_rect = Rect::from_min_max(
                         Pos2::new(rect.left(), y - arrow_height / 2.0 + 2.0),
                         Pos2::new(rect.right(), y + arrow_height / 2.0 - 2.0),
                     );
-                    painter.rect_filled(highlight_rect, 2.0, highlight_bg);
-                    // Use strong text for focused label, bright arrow
-                    (base_color, 3.0, theme.text_strong)
-                } else if is_related {
-                    (ArrowColors::RELATED, 2.5, ArrowColors::RELATED)
-                } else {
-                    (base_color, 1.5, theme.text)
-                };
+                    painter.rect_filled(highlight_rect, 2.0, base_color.linear_multiply(highlight));
+                }
+                if let Some(link) = link {
+                    painter.text(
+                        Pos2::new((bst_x + rect.right()) / 2.0, y),
+                        egui::Align2::CENTER_CENTER,
+                        link.sign(),
+                        egui::FontId::proportional(18.0),
+                        theme.text_strong,
+                    );
+                }
 
                 // Draw arrow line
                 painter.line_segment(
                     [Pos2::new(from_x, y), Pos2::new(to_x, y)],
-                    Stroke::new(arrow_width, arrow_color),
+                    Stroke::new(arrow_width, base_color),
                 );
 
                 // Arrowhead
@@ -541,19 +555,15 @@ impl HarqPanel {
                 let tip = Pos2::new(to_x, y);
                 let base1 = Pos2::new(to_x - dir * arrow_size, y - arrow_size / 2.0);
                 let base2 = Pos2::new(to_x - dir * arrow_size, y + arrow_size / 2.0);
-                painter.add(egui::Shape::convex_polygon(
-                    vec![tip, base1, base2],
-                    arrow_color,
-                    Stroke::NONE,
-                ));
+                painter.add(egui::Shape::convex_polygon(vec![tip, base1, base2], base_color, Stroke::NONE));
 
                 // Label text above arrow; a feedback mismatch is marked in the
-                // error color unless the arrow is highlighted
+                // error color unless the arrow is focused
                 let text_pos = Pos2::new((from_x + to_x) / 2.0, y - 10.0);
                 let mut label = arrow.label.clone();
                 let label_color = if arrow.feedback_mismatch {
                     label.push_str(" (mismatch)");
-                    if is_current || is_related { label_color } else { theme.error }
+                    if is_current { label_color } else { theme.error }
                 } else {
                     label_color
                 };
@@ -690,7 +700,7 @@ impl EventSubscriber for HarqPanel {
         let focus_index = if event.layer == Layer::PHY {
             index
         } else {
-            self.related.first().copied().unwrap_or(index)
+            self.related.first().map_or(index, |(_, row)| *row)
         };
         self.focus_row = focus_index;
 
@@ -781,25 +791,23 @@ fn answered_processes(trace: &Trace, events: &[Trace]) -> BTreeSet<HarqProcess> 
 
 /// Rows directly related to `event` (at `index`): for a PHY trace, the data it schedules
 /// or its PDCCH, and its HARQ feedback or the PDSCHs it answers; for any other trace,
-/// the PHY trace carrying it
-fn related_rows(event: &Trace, index: usize, events: &[Trace]) -> Vec<usize> {
+/// the PHY trace carrying it. Each comes with its link, read from `event`.
+fn related_rows(event: &Trace, index: usize, events: &[Trace]) -> Vec<(LinkKind, usize)> {
     if event.layer != Layer::PHY {
         return crate::panels::focus_phy(event, index, events)
-            .map(|(row, _)| row)
+            .map(|(row, _)| (LinkKind::Carrier, row))
             .into_iter()
             .collect();
     }
     let relation = &event.relation;
     [
-        &relation.schedules,
-        &relation.scheduled_by,
-        &relation.feedback_at,
-        &relation.feedback_for,
+        (LinkKind::Schedules, &relation.schedules),
+        (LinkKind::ScheduledBy, &relation.scheduled_by),
+        (LinkKind::FeedbackAt, &relation.feedback_at),
+        (LinkKind::FeedbackFor, &relation.feedback_for),
     ]
     .into_iter()
-    .filter_map(|status| status.get_indices())
-    .flatten()
-    .copied()
+    .flat_map(|(kind, status)| status.get_indices().into_iter().flatten().map(move |row| (kind, *row)))
     .collect()
 }
 
@@ -831,9 +839,18 @@ mod tests {
         let events = capture();
         let pdcch = index_of(&events, "981.10 PDCCH");
         let (pdsch, pucch) = (index_of(&events, "981.10 PDSCH"), index_of(&events, "981.18 PUCCH"));
-        assert_eq!(related_rows(&events[pdcch], pdcch, &events), vec![pdsch]);
-        assert_eq!(related_rows(&events[pdsch], pdsch, &events), vec![pdcch, pucch]);
-        assert_eq!(related_rows(&events[pucch], pucch, &events), vec![pdsch]);
+        assert_eq!(
+            related_rows(&events[pdcch], pdcch, &events),
+            vec![(LinkKind::Schedules, pdsch)]
+        );
+        assert_eq!(
+            related_rows(&events[pdsch], pdsch, &events),
+            vec![(LinkKind::ScheduledBy, pdcch), (LinkKind::FeedbackAt, pucch)]
+        );
+        assert_eq!(
+            related_rows(&events[pucch], pucch, &events),
+            vec![(LinkKind::FeedbackFor, pdsch)]
+        );
     }
 
     #[test]
@@ -842,7 +859,7 @@ mod tests {
         let mac = index_of(&events, "LCID:1 len=11 PAD:len=18");
         assert_eq!(
             related_rows(&events[mac], mac, &events),
-            vec![index_of(&events, "981.10 PDSCH")]
+            vec![(LinkKind::Carrier, index_of(&events, "981.10 PDSCH"))]
         );
     }
 

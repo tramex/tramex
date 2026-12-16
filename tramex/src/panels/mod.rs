@@ -7,6 +7,7 @@ pub mod chronograph_mac;
 pub mod gtpu_tunnel;
 pub mod harq_panel;
 pub mod identity;
+mod link_kind;
 pub mod logical_channels;
 pub mod navigation_panel;
 pub mod panel_message;
@@ -16,6 +17,7 @@ pub mod rrc_status;
 pub mod trame_manager;
 
 use eframe::egui;
+pub(crate) use link_kind::LinkKind;
 use tramex_tools::data::{AdditionalInfos, Trace};
 use tramex_tools::interface::layer::Layer;
 use tramex_tools::interface::parser::parser_phy::PHYInfos;

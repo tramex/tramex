@@ -1,6 +1,6 @@
 //! Message panel
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::PanelView;
+use crate::panels::{LinkKind, PanelView};
 use eframe::egui;
 
 #[cfg(feature = "ai")]
@@ -246,37 +246,6 @@ impl super::PanelView for MessageBox {
     }
 }
 
-/// Kinds of link shown under the header, one line each
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LinkKind {
-    /// The trace carrying this one (a PHY channel, an RRC message...)
-    Carrier,
-    /// The traces this one carries
-    Carried,
-    /// On a PDCCH: the PDSCH/PUSCH it schedules
-    Schedules,
-    /// On a PDSCH/PUSCH: the PDCCH scheduling it
-    ScheduledBy,
-    /// On a PDSCH: the uplink row carrying its HARQ ACK
-    FeedbackAt,
-    /// On an uplink row carrying HARQ ACK bits: the PDSCHs it answers
-    FeedbackFor,
-}
-
-impl LinkKind {
-    /// Line title
-    fn title(self) -> &'static str {
-        match self {
-            LinkKind::Carrier => "⬆ carrier",
-            LinkKind::Carried => "⬇ carries",
-            LinkKind::Schedules => "➡ schedules",
-            LinkKind::ScheduledBy => "⬅ scheduled by",
-            LinkKind::FeedbackAt => "↪ feedback at",
-            LinkKind::FeedbackFor => "↩ feedback for",
-        }
-    }
-}
-
 /// A linked trace, as shown on a link line
 #[derive(Debug, Clone, PartialEq)]
 struct LinkTarget {
@@ -410,7 +379,7 @@ fn display_log(ui: &mut egui::Ui, curr_trace: &Trace, links: &[(LinkKind, Links)
         ui.horizontal_wrapped(|ui| {
             ui.add_sized(
                 [96.0, ui.spacing().interact_size.y],
-                egui::Label::new(egui::RichText::new(kind.title()).color(colors.text_weak)),
+                egui::Label::new(egui::RichText::new(kind.to_string()).color(colors.text_weak)),
             );
             match links {
                 Links::Found(targets) => {

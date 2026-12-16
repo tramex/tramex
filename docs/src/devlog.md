@@ -377,7 +377,7 @@ AdditionalInfos(...)
 The panel was redesigned around the links between traces (section 7):
 
 - **First line**: the *Show full message* toggle, the layer pill, then the trace's first line without its time and layer. A row of a merged log also shows its Node and original line.
-- **One line per kind of link** (`LinkKind`: `Carrier`, `Carried`, `Schedules`, `ScheduledBy`, `FeedbackAt`, `FeedbackFor`), built by `link_lines`. Each target is a clickable chip with its layer and a condensed name (`PDSCH 981.10` for PHY, the message name otherwise). Above 6 chips, the others go in a `+N` menu. ACK bits are drawn as colored squares.
+- **One line per kind of link** (`LinkKind`, in `panels/link_kind.rs` and shared with the HARQ panel: `Carrier`, `Carried`, `Schedules`, `ScheduledBy`, `FeedbackAt`, `FeedbackFor`), built by `link_lines`. Each target is a clickable chip with its layer and a condensed name (`PDSCH 981.10` for PHY, the message name otherwise). Above 6 chips, the others go in a `+N` menu. ACK bits are drawn as colored squares.
 - `Pending` shows *pending…*, `NotFound` shows *not found*, `NotApplicable` hides the line.
 - The body of the message is shown only when *Show full message* is on.
 
@@ -1184,7 +1184,7 @@ Each panel resolves the carrier inside its own `on_event_focused` with `focus_ph
 |-------|---------------------------------------------------------|
 | Resource Blocks | `focused_trace_index`/`focused_phy_info` set to the carrier: grid centred and cells highlighted exactly like a directly focused PHY |
 | Power | Window centred on the carrier's SFN, carrier sample highlighted when it has one |
-| HARQ | `related: Vec<usize>` (the carrier, or the scheduling and feedback links of a PHY trace); related arrows drawn with `ArrowColors::RELATED`, scroll and buffer rebuild target the carrier |
+| HARQ | `related: Vec<(LinkKind, usize)>` (the carrier, or the scheduling and feedback links of a PHY trace); related arrows keep the color of their HARQ process, with a light background and the sign of the link (`LinkKind::sign`) on the right, scroll and buffer rebuild target the carrier |
 
 Without a carrier (no PHY logging, MIB, NGAP, GTPU…), behaviour is the same as before.
 

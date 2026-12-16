@@ -488,8 +488,9 @@ The color of the arrow gives its HARQ process (see the legend). UL and DL proces
 **Features:**
 - Color-coded HARQ processes for easy tracking
 - Focused event highlighted with background bar
-- When a MAC, RLC, PDCP, RRC or NAS trace is focused, the PHY trace carrying it is highlighted in the "related" color (lighter blue, as in the chronographs) and scrolled into view
-- When a PDSCH is focused, the PUCCH or PUSCH carrying its HARQ feedback is highlighted in the "related" color; when that row is focused, every PDSCH it answers is (see the Message panel for how they are linked)
+- When a MAC, RLC, PDCP, RRC or NAS trace is focused, the PHY trace carrying it is highlighted and scrolled into view
+- A highlighted row keeps the color of its HARQ process: its arrow is thicker, on a light background, and the sign of its link to the focused trace is shown on the right. The signs are the ones of the Message panel (**⬆** carrier, **➡** schedules, **⬅** scheduled by, **↪** feedback at, **↩** feedback for); hovering the row names the link
+- When a PDSCH is focused, the PUCCH or PUSCH carrying its HARQ feedback is highlighted; when that row is focused, every PDSCH it answers is (see the Message panel for how they are linked)
 - When a PDCCH is focused, the PDSCH or PUSCH it schedules is highlighted the same way, and the other way round. Only direct links are: a PDCCH does not highlight the ACK of its PDSCH
 - Click an arrow to navigate to the corresponding trace
 - Auto-scrolls to centered on focused event
