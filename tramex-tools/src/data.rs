@@ -109,12 +109,13 @@ impl Data {
     /// - Computes the relationship and updates both parent (on source) and child (on target)
     ///
     /// - Links each PDSCH to the uplink row carrying its HARQ feedback
+    /// - Links each PDCCH to the PDSCH/PUSCH it schedules
     ///
     /// After calling this method, you can use `trace.relation.get_parent_index()` or
     /// `trace.relation.get_child_index()` to get related traces.
     pub fn compute_all_associations(&mut self, rules: &AssociationRules) {
         let mut associator = crate::interface::association::Associator::new();
-        associator.advance(&mut self.events, rules, 0, self.metadata.dl_mu);
+        associator.advance(&mut self.events, rules, 0, &self.metadata);
         associator.finish(&mut self.events);
     }
 

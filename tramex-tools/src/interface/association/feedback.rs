@@ -45,19 +45,24 @@ struct Occasion {
 impl Occasion {
     /// Occasion of `trace` shifted by `slots`
     fn of(trace: &Trace, phy: &PHYInfos, slots: u32, slots_per_frame: u32) -> Self {
-        let slot = u32::from(phy.frame) * slots_per_frame + u32::from(phy.slot);
         Self {
             node: trace.node(),
             ue_id: trace.ue_id,
             cell: phy.cell,
             rnti: phy.rnti,
-            slot: (slot + slots) % (FRAMES_PER_CYCLE * slots_per_frame),
+            slot: slot_in_cycle(phy, slots, slots_per_frame),
         }
     }
 }
 
+/// Slot of `phy` in the SFN cycle, shifted by `slots`
+pub(super) fn slot_in_cycle(phy: &PHYInfos, slots: u32, slots_per_frame: u32) -> u32 {
+    let slot = u32::from(phy.frame) * slots_per_frame + u32::from(phy.slot);
+    (slot + slots) % (FRAMES_PER_CYCLE * slots_per_frame)
+}
+
 /// PHY infos of a trace
-fn phy(trace: &Trace) -> Option<&PHYInfos> {
+pub(super) fn phy(trace: &Trace) -> Option<&PHYInfos> {
     match &trace.additional_infos {
         AdditionalInfos::PHYInfos(phy) => Some(phy),
         _ => None,

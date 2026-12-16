@@ -120,6 +120,8 @@ struct HarqArrow {
     _channel_type: PHYChannelType,
     /// HARQ process (None for PUCCH which has no direct harq id)
     harq: Option<HarqProcess>,
+    /// HARQ processes whose data this row acknowledges
+    answers: BTreeSet<HarqProcess>,
     /// Label text displayed on the arrow
     label: String,
     /// Whether the gNB and the UE logged different HARQ feedback for this
@@ -196,8 +198,8 @@ impl<'a> UeView<'a> {
 }
 
 impl HarqArrow {
-    /// Try to create a HarqArrow from a trace
-    fn from_trace(trace: &Trace, index: usize) -> Option<Self> {
+    /// Try to create a HarqArrow from a trace, at `index` of `events`
+    fn from_trace(trace: &Trace, index: usize, events: &[Trace]) -> Option<Self> {
         let phy = match &trace.additional_infos {
             AdditionalInfos::PHYInfos(info) => info,
             _ => return None,
@@ -283,6 +285,7 @@ impl HarqArrow {
             direction: phy.direction.clone(),
             _channel_type: phy.channel_type,
             harq,
+            answers: answered_processes(trace, events),
             label,
             feedback_mismatch,
             hfn: 0, // Will be set by HarqPanel during insertion
@@ -371,7 +374,7 @@ impl HarqPanel {
         let mut arrows: Vec<HarqArrow> = Vec::new();
         let mut i = center;
         loop {
-            if let Some(arrow) = HarqArrow::from_trace(&all_events[i], i) {
+            if let Some(arrow) = HarqArrow::from_trace(&all_events[i], i, all_events) {
                 arrows.push(arrow);
             }
             if i == 0 || arrows.len() >= half {
@@ -386,7 +389,7 @@ impl HarqPanel {
             if arrows.len() >= self.max_arrows {
                 break;
             }
-            if let Some(arrow) = HarqArrow::from_trace(event, j) {
+            if let Some(arrow) = HarqArrow::from_trace(event, j, all_events) {
                 arrows.push(arrow);
             }
         }
@@ -623,11 +626,15 @@ impl HarqPanel {
         }
     }
 
-    /// Arrows of the process filtered on (every arrow without a filter)
+    /// Arrows of the process filtered on, with the rows acknowledging its data (every
+    /// arrow without a filter)
     fn displayed(&self) -> Vec<&HarqArrow> {
         self.arrows
             .iter()
-            .filter(|a| self.filter_harq.is_none_or(|process| a.harq == Some(process)))
+            .filter(|a| {
+                self.filter_harq
+                    .is_none_or(|process| a.harq == Some(process) || a.answers.contains(&process))
+            })
             .collect()
     }
 }
@@ -645,8 +652,8 @@ impl EventSubscriber for HarqPanel {
 
     fn on_metadata_changed(&mut self, _metadata: &tramex_tools::interface::parse_config::FileMetadata) {}
 
-    fn on_event_added(&mut self, event: &Trace, index: usize, _context: &EventContext) {
-        if let Some(mut arrow) = HarqArrow::from_trace(event, index) {
+    fn on_event_added(&mut self, event: &Trace, index: usize, context: &EventContext) {
+        if let Some(mut arrow) = HarqArrow::from_trace(event, index, context.all_events) {
             if self.arrows.iter().any(|a| a.trace_index == index) {
                 return;
             }
@@ -701,7 +708,7 @@ impl EventSubscriber for HarqPanel {
                     slice
                         .iter()
                         .enumerate()
-                        .any(|(offset, ev)| HarqArrow::from_trace(ev, hi + 1 + offset).is_some())
+                        .any(|(offset, ev)| HarqArrow::from_trace(ev, hi + 1 + offset, context.all_events).is_some())
                 }),
             Some(_) => false,
             None => true,
@@ -712,6 +719,9 @@ impl EventSubscriber for HarqPanel {
     }
 
     fn on_relations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        for arrow in self.arrows.iter_mut().filter(|a| indices.contains(&a.trace_index)) {
+            arrow.answers = answered_processes(&context.all_events[arrow.trace_index], context.all_events);
+        }
         if indices.contains(&self.current_index)
             && let Some(event) = context.all_events.get(self.current_index)
         {
@@ -758,8 +768,20 @@ impl super::PanelView for HarqPanel {
     }
 }
 
-/// Rows related to `event` (at `index`): for a PHY trace, its HARQ feedback or the
-/// PDSCHs it answers; for any other trace, the PHY trace carrying it
+/// DL HARQ processes of the PDSCHs that `trace` acknowledges
+fn answered_processes(trace: &Trace, events: &[Trace]) -> BTreeSet<HarqProcess> {
+    let answered = trace.relation.feedback_for.get_indices().into_iter().flatten();
+    answered
+        .filter_map(|index| match &events.get(*index)?.additional_infos {
+            AdditionalInfos::PHYInfos(phy) => phy.harq.map(|id| HarqProcess { way: HarqWay::Dl, id }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Rows directly related to `event` (at `index`): for a PHY trace, the data it schedules
+/// or its PDCCH, and its HARQ feedback or the PDSCHs it answers; for any other trace,
+/// the PHY trace carrying it
 fn related_rows(event: &Trace, index: usize, events: &[Trace]) -> Vec<usize> {
     if event.layer != Layer::PHY {
         return crate::panels::focus_phy(event, index, events)
@@ -768,12 +790,17 @@ fn related_rows(event: &Trace, index: usize, events: &[Trace]) -> Vec<usize> {
             .collect();
     }
     let relation = &event.relation;
-    [&relation.feedback_at, &relation.feedback_for]
-        .into_iter()
-        .filter_map(|status| status.get_indices())
-        .flatten()
-        .copied()
-        .collect()
+    [
+        &relation.schedules,
+        &relation.scheduled_by,
+        &relation.feedback_at,
+        &relation.feedback_for,
+    ]
+    .into_iter()
+    .filter_map(|status| status.get_indices())
+    .flatten()
+    .copied()
+    .collect()
 }
 
 #[cfg(test)]
@@ -800,10 +827,12 @@ mod tests {
     }
 
     #[test]
-    fn a_pdsch_and_its_feedback_highlight_each_other() {
+    fn a_row_highlights_its_direct_links_only() {
         let events = capture();
+        let pdcch = index_of(&events, "981.10 PDCCH");
         let (pdsch, pucch) = (index_of(&events, "981.10 PDSCH"), index_of(&events, "981.18 PUCCH"));
-        assert_eq!(related_rows(&events[pdsch], pdsch, &events), vec![pucch]);
+        assert_eq!(related_rows(&events[pdcch], pdcch, &events), vec![pdsch]);
+        assert_eq!(related_rows(&events[pdsch], pdsch, &events), vec![pdcch, pucch]);
         assert_eq!(related_rows(&events[pucch], pucch, &events), vec![pdsch]);
     }
 
@@ -820,7 +849,7 @@ mod tests {
     /// The arrow of the only row of a merged log
     fn arrow(row: &str) -> HarqArrow {
         let events = load_merged(row);
-        HarqArrow::from_trace(&events[0], 0).expect("a HARQ arrow")
+        HarqArrow::from_trace(&events[0], 0, &events).expect("a HARQ arrow")
     }
 
     #[test]
@@ -874,7 +903,7 @@ mod tests {
         let labels: Vec<String> = events
             .iter()
             .enumerate()
-            .filter_map(|(index, event)| HarqArrow::from_trace(event, index))
+            .filter_map(|(index, event)| HarqArrow::from_trace(event, index, &events))
             .map(|arrow| arrow.label)
             .collect();
         assert_eq!(
@@ -919,6 +948,17 @@ mod tests {
         // Each grant goes with the data it schedules, though both PDCCHs are sent in DL
         assert_eq!(rows(HarqWay::Dl), [0, 1]);
         assert_eq!(rows(HarqWay::Ul), [2, 3]);
+    }
+
+    #[test]
+    fn a_dl_process_is_shown_with_its_acks() {
+        let events = capture();
+        let mut panel = HarqPanel::new();
+        panel.rebuild_window(&events, 0);
+        panel.filter_harq = Some(HarqProcess { way: HarqWay::Dl, id: 1 });
+        let rows: Vec<usize> = panel.displayed().iter().map(|a| a.trace_index).collect();
+        let exchange = ["981.10 PDCCH", "981.10 PDSCH", "981.18 PUCCH"].map(|header| index_of(&events, header));
+        assert_eq!(rows, exchange);
     }
 
     #[test]

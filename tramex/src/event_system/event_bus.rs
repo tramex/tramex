@@ -62,7 +62,7 @@ pub trait EventSubscriber: Send {
     /// This is for UI updates like scrolling, highlighting, etc.
     fn on_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext);
 
-    /// Called when events added earlier gained links (parent, child, HARQ feedback)
+    /// Called when events added earlier gained links (parent, child, HARQ feedback, scheduling)
     /// from events added since. Default implementation does nothing.
     fn on_relations_updated(&mut self, _indices: &[usize], _context: &EventContext) {}
 

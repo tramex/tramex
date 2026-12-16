@@ -38,6 +38,10 @@ pub enum PHYChannelData {
         cce_index: Option<u16>,
         /// Aggregation level (number of CCEs)
         al: Option<u8>,
+        /// Slots from this PDCCH to the PUSCH it schedules (DCI 0_x only)
+        k2: Option<u8>,
+        /// Entry of the time domain allocation list used by the scheduled data
+        time_domain_rsc: Option<u8>,
         /// HARQ process number
         harq_process: Option<u8>,
         /// New Data Indicator
@@ -453,6 +457,7 @@ fn parse_pdcch_data(lines: &[String]) -> PHYChannelData {
     let dci = extract_field_str(first_line, "dci=").unwrap_or_default();
     let is_dci_1_1 = dci == "1_1";
 
+    let mut time_domain_rsc = None;
     let mut harq_process = None;
     let mut ndi = None;
     let mut rv_idx = None;
@@ -462,6 +467,8 @@ fn parse_pdcch_data(lines: &[String]) -> PHYChannelData {
         let trimmed = line.trim();
         if let Some(trimmed_prefix) = trimmed.strip_prefix("harq_process=") {
             harq_process = trimmed_prefix.split_whitespace().next().and_then(|v| v.parse::<u8>().ok());
+        } else if let Some(trimmed_prefix) = trimmed.strip_prefix("time_domain_rsc=") {
+            time_domain_rsc = trimmed_prefix.split_whitespace().next().and_then(|v| v.parse::<u8>().ok());
         } else if is_dci_1_1 {
             // DCI 1_1 (DL grant): ndi1, rv_idx1, harq_feedback_timing
             if let Some(trimmed_prefix) = trimmed.strip_prefix("ndi1=") {
@@ -486,6 +493,8 @@ fn parse_pdcch_data(lines: &[String]) -> PHYChannelData {
         ss_id: extract_field_u8(first_line, "ss_id="),
         cce_index: extract_field_str(first_line, "cce_index=").and_then(|v| v.parse().ok()),
         al: extract_field_u8(first_line, "al="),
+        k2: extract_field_u8(first_line, " k2="),
+        time_domain_rsc,
         harq_process,
         ndi,
         rv_idx,

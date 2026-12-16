@@ -222,7 +222,7 @@ impl Application {
         // Associate the new batch; earlier events may gain links too
         let updated = self
             .event_store
-            .compute_associations(&self.association_rules, range.start, self.metadata.dl_mu);
+            .compute_associations(&self.association_rules, range.start, &self.metadata);
 
         // Notify all subscribers of new events. The cell state is advanced one event at a time so that
         // subscribers see the configuration in force at the event they are notified about.

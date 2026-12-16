@@ -377,7 +377,7 @@ AdditionalInfos(...)
 The panel was redesigned around the links between traces (section 7):
 
 - **First line**: the *Show full message* toggle, the layer pill, then the trace's first line without its time and layer. A row of a merged log also shows its Node and original line.
-- **One line per kind of link** (`LinkKind`: `Carrier`, `Carried`, `FeedbackAt`, `FeedbackFor`), built by `link_lines`. Each target is a clickable chip with its layer and a condensed name (`PDSCH 981.10` for PHY, the message name otherwise). Above 6 chips, the others go in a `+N` menu. ACK bits are drawn as colored squares.
+- **One line per kind of link** (`LinkKind`: `Carrier`, `Carried`, `Schedules`, `ScheduledBy`, `FeedbackAt`, `FeedbackFor`), built by `link_lines`. Each target is a clickable chip with its layer and a condensed name (`PDSCH 981.10` for PHY, the message name otherwise). Above 6 chips, the others go in a `+N` menu. ACK bits are drawn as colored squares.
 - `Pending` shows *pending…*, `NotFound` shows *not found*, `NotApplicable` hides the line.
 - The body of the message is shown only when *Show full message* is on.
 
@@ -894,15 +894,17 @@ Application.update()
 #### Implementation Date
 2025-01-11 : NAS/RRC and NGAP/NAS relations  
 2026-12-02 : PHY carrier relations (MAC/RLC/PDCP/RRC/NAS → PHY), frame:slot on chronograph arrows, carrier focus in radio panels  
-2026-12-11 : `Associator` with pending searches (7.4.3), HARQ feedback links (7.7), association per Node in merged logs (7.4.4)
+2026-12-11 : `Associator` with pending searches (7.4.3), HARQ feedback links (7.7), association per Node in merged logs (7.4.4)  
+2026-12-16 : Scheduling links, PDCCH → PDSCH/PUSCH (7.8)
 
 ### 7.0. Overview
 A flexible, rule-based system for linking related protocol messages across layers, enabling visibility into parent/child relationships between traces.
 
-Three families of relations are computed:
+Four families of relations are computed:
 - **Protocol relations**: NAS ↔ RRC and NGAP ↔ NAS, matched on the NAS binary content.
 - **PHY carrier relations** (added 2026-12): MAC, RLC, PDCP, RRC and NAS traces are linked to the PHY trace (PUSCH/PDSCH) that carries them over the air, see [ToPhyRule](#tophyrule).
 - **HARQ feedback links** (added 2026-12-11): PDSCH → PUCCH/PUSCH carrying its ACK, see section 7.7.
+- **Scheduling links** (added 2026-12-16): PDCCH → the PDSCH/PUSCH it schedules, see section 7.8.
 
 ### 7.1. Key Principles
 
@@ -910,13 +912,15 @@ Three families of relations are computed:
 
 Each `Trace` contains a `TraceRelation` that stores its associations:
 
-**TraceRelation** holds four `AssociationStatus` fields:
+**TraceRelation** holds six `AssociationStatus` fields:
 ```rust
 pub struct TraceRelation {
     pub parent: AssociationStatus,  // Traces that carry this one
     pub child: AssociationStatus,   // Traces carried by this one
     pub feedback_at: AssociationStatus,   // On a PDSCH: the uplink trace carrying its ACK
     pub feedback_for: AssociationStatus,  // On an uplink trace with ACK bits: the PDSCHs it answers
+    pub schedules: AssociationStatus,     // On a PDCCH: the PDSCH/PUSCH it schedules
+    pub scheduled_by: AssociationStatus,  // On a PDSCH/PUSCH: the PDCCH scheduling it
 }
 ```
 
@@ -1078,9 +1082,9 @@ pub fn advance(
     &mut self,
     events: &mut [Trace],
     rules: &AssociationRules,
-    from: usize,          // first trace of the new batch
-    dl_mu: Option<u8>,    // numerology, for the feedback slots
-) -> Vec<usize> {         // earlier traces whose relation changed
+    from: usize,              // first trace of the new batch
+    metadata: &FileMetadata,  // numerology and technology
+) -> Vec<usize> {             // earlier traces whose relation changed
     for index in pending.chain(from..events.len()) {
         // 1. Get applicable rules for this trace's layer
         let applicable_rules = rules.rules_for_layer(&layer);
@@ -1171,7 +1175,7 @@ Each panel resolves the carrier inside its own `on_event_focused` with `focus_ph
 |-------|---------------------------------------------------------|
 | Resource Blocks | `focused_trace_index`/`focused_phy_info` set to the carrier: grid centred and cells highlighted exactly like a directly focused PHY |
 | Power | Window centred on the carrier's SFN, carrier sample highlighted when it has one |
-| HARQ | `related: Vec<usize>` (the carrier, or the feedback links of a PHY trace); related arrows drawn with `ArrowColors::RELATED`, scroll and buffer rebuild target the carrier |
+| HARQ | `related: Vec<usize>` (the carrier, or the scheduling and feedback links of a PHY trace); related arrows drawn with `ArrowColors::RELATED`, scroll and buffer rebuild target the carrier |
 
 Without a carrier (no PHY logging, MIB, NGAP, GTPU…), behaviour is the same as before.
 
@@ -1254,12 +1258,46 @@ A PDSCH sent at `frame.slot` with `k1=N` is answered `N` slots later by an uplin
 
 The parser keeps `cell` and `rnti` in `PHYInfos`, and `k1` in `PHYChannelData::Pdsch` for this.
 
-### 7.8. Files
+### 7.8. Scheduling Links
+
+Implementation : 2026-12-16 (`association/scheduling.rs`, `association/k0.rs`)
+
+A PDCCH is linked to the data it schedules: `schedules` on the PDCCH, `scheduled_by` on the PDSCH or PUSCH. This is a relation of its own and not a parent/child one: a PDCCH announces the data, it does not carry it.
+
+| DCI | Data | Slot of the data |
+|-----|------|------------------|
+| `0_x` | PUSCH | slot of the PDCCH + `k2`, logged on the PDCCH |
+| `1_x` | PDSCH | slot of the PDCCH + `k0`, see below |
+| `2_x` | none | `NotApplicable` |
+
+- Both traces must have the same Node, cell and RNTI. A Merged row belongs to both Nodes; each Node numbers its cells on its own, so the cell of a Merged row (the gNB's) is not compared with the cell of a UE row.
+- They are logged at most `SCHEDULING_WINDOW_MS` (50 ms) apart, in either order: a PDSCH can be logged just before its PDCCH.
+- No link is made when several PDCCHs or several data traces qualify, or when the HARQ process or `rv_idx` of both traces are logged and differ. A missing value (no HARQ process for a SIB) is not a difference.
+- **5G only**: on an LTE Capture both statuses are `NotApplicable`.
+
+**`k0`** is not logged by any PHY trace. It is an optional field (0 when absent) of the entry `time_domain_rsc` of `pdsch-TimeDomainAllocationList`. `K0Lists` follows these lists while the traces are read: the one of the UE (RRC setup, then reconfigurations), else the one of SIB1. No Capture we have uses a `k0`, so this part is only tested on made-up messages.
+
+**`harq_feedback_timing` is not `k1`**: it is an index in `dl-DataToUL-ACK` (a DCI `1_0` uses a fixed table instead: `k1` is the value + 1). The link does not need it, since the PDSCH logs its `k1` in slots. Likewise, `pucch_rsc` says *where* in the slot the UE answers, not *when*, and is not used.
+
+Checked on the reference Captures: every PDCCH `1_x` finds its PDSCH, and the links of a merged log are the ones of each Capture alone.
+
+| Capture | PDCCH → PDSCH | PDCCH → PUSCH |
+|---------|---------------|---------------|
+| gNB (`full`) | 1,704 of 1,704 | 282 of 288 |
+| UE (`full`) | 5,041 of 5,041 | 765 of 765 |
+| `gnb-test-1.log` | 1,795 of 1,795 | 19,225 of 19,225 |
+
+Known gap: a Msg3 is scheduled by the RAR and not by a PDCCH, so it shows *not found*. Nothing in its trace tells it apart from a PUSCH whose PDCCH is missing.
+
+### 7.9. Files
 
 **New Files:**
 - `tramex-tools/src/interface/association/mod.rs` - `Associator`
 - `tramex-tools/src/interface/association/feedback.rs` - HARQ feedback links
 - `tramex-tools/tests/test_feedback.rs`, `gnb_feedback.log`, `ue_feedback.log` - Feedback tests
+- `tramex-tools/src/interface/association/scheduling.rs` - Scheduling links
+- `tramex-tools/src/interface/association/k0.rs` - `k0` from the RRC lists
+- `tramex-tools/tests/test_scheduling.rs` - Scheduling tests
 - `tramex-tools/src/interface/association/relation.rs` - `TraceRelation`, `AssociationStatus`
 - `tramex-tools/src/interface/association/rules.rs` - `AssociationRule` trait, implementations
 - `tramex-tools/src/interface/association/matcher.rs` - `TraceMatcher`
@@ -1714,7 +1752,7 @@ response.on_hover_ui(|ui| {
 2026-03-12
 2026-09-01 - Added filtering by HARQ process and click-to-navigate  
 2026-12-11 - HARQ feedback of the focused trace highlighted (section 7.7), merged rows (section 15.4)  
-2026-12-16 - UL and DL HARQ processes told apart in the filter, the legend and the colors (section 9.3)
+2026-12-16 - UL and DL HARQ processes told apart in the filter, the legend and the colors (section 9.3); PDCCH of the focused trace highlighted (section 7.8)
 
 ### 9.0. Overview
 
@@ -1800,7 +1838,7 @@ The panel automatically filters out non-HARQ events:
 | PDCCH without `harq_process` | DCI 1_0 for SIB (no HARQ) |
 | PRACH | Random access, not HARQ |
 
-If one HARQ process has been selected, only the corresponding arrows will appear in the panel.
+If one HARQ process has been selected, only the corresponding arrows will appear in the panel. For a DL process, this includes the PUCCHs and PUSCHs acknowledging its PDSCHs (`HarqArrow::answers`, from the feedback links): the whole exchange PDCCH → PDSCH → ACK stays visible.
 
 UL and DL HARQ processes are numbered apart, so a process is a `HarqProcess { way, id }` and not only its number. The way is the one of the **data**, not of the arrow: a PDCCH is always sent in DL, but its process is UL when its DCI is `0_x` (it schedules a PUSCH) and DL otherwise (`HarqProcess::scheduled_by`).
 
@@ -1816,6 +1854,8 @@ Channel-specific fields are stored in a dedicated enum:
 pub enum PHYChannelData {
     Pdcch { 
         dci: String,                      // "0_1" or "1_1"
+        k2: Option<u8>,                   // DCI 0_x only
+        time_domain_rsc: Option<u8>,      // Entry of the time domain allocation list
         harq_process: Option<u8>, 
         ndi: Option<u8>,                  // New Data Indicator
         rv_idx: Option<u8>,               // Redundancy Version

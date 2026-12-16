@@ -1,13 +1,15 @@
 //! Association module for parent/child trace relationships
 //!
 //! This module provides the logic for associating traces that are logically related:
-//! a message and the one carrying it (e.g. NAS in RRC, MAC on a PHY channel), and a
-//! PDSCH and the uplink row carrying its HARQ feedback.
+//! a message and the one carrying it (e.g. NAS in RRC, MAC on a PHY channel), a PDSCH
+//! and the uplink row carrying its HARQ feedback, and a PDCCH and the data it schedules.
 
 mod feedback;
+mod k0;
 mod matcher;
 mod relation;
 mod rules;
+mod scheduling;
 
 pub use matcher::{CaptureOrder, TraceMatcher};
 pub use relation::{AssociationStatus, TraceRelation};
@@ -19,7 +21,9 @@ pub use rules::{
 use std::collections::BTreeSet;
 
 use crate::data::Trace;
+use crate::interface::parse_config::FileMetadata;
 pub use feedback::{FEEDBACK_WINDOW_MS, slots_per_frame};
+pub use scheduling::SCHEDULING_WINDOW_MS;
 
 /// Associates traces as they are loaded, batch after batch.
 ///
@@ -33,6 +37,8 @@ pub struct Associator {
     pending: Vec<usize>,
     /// HARQ feedback links
     feedback: feedback::FeedbackLinker,
+    /// Scheduling links
+    scheduling: scheduling::SchedulingLinker,
     /// Slots per frame of the capture, for the feedback slot
     slots_per_frame: u32,
 }
@@ -44,11 +50,17 @@ impl Associator {
     }
 
     /// Associate the traces loaded from `from` on, and search again the ones still
-    /// pending. `dl_mu` is the capture's numerology (1 when unknown).
+    /// pending. `metadata` gives the capture's numerology (1 when unknown) and technology.
     ///
     /// Returns the traces loaded before `from` whose relation changed.
-    pub fn advance(&mut self, events: &mut [Trace], rules: &AssociationRules, from: usize, dl_mu: Option<u8>) -> Vec<usize> {
-        self.slots_per_frame = slots_per_frame(dl_mu);
+    pub fn advance(
+        &mut self,
+        events: &mut [Trace],
+        rules: &AssociationRules,
+        from: usize,
+        metadata: &FileMetadata,
+    ) -> Vec<usize> {
+        self.slots_per_frame = slots_per_frame(metadata.dl_mu);
         let mut updated = BTreeSet::new();
         let order = CaptureOrder::new(events);
         let retried = std::mem::take(&mut self.pending);
@@ -56,6 +68,8 @@ impl Associator {
             self.associate(index, events, rules, &order, &mut updated);
         }
         self.feedback.advance(events, from, self.slots_per_frame, &mut updated);
+        self.scheduling
+            .advance(events, from, self.slots_per_frame, metadata.technology, &mut updated);
         updated.into_iter().filter(|index| *index < from).collect()
     }
 
@@ -73,6 +87,7 @@ impl Associator {
             }
         }
         self.feedback.finish(events, self.slots_per_frame, &mut updated);
+        self.scheduling.finish(events, &mut updated);
         updated.into_iter().collect()
     }
 

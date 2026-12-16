@@ -253,6 +253,10 @@ enum LinkKind {
     Carrier,
     /// The traces this one carries
     Carried,
+    /// On a PDCCH: the PDSCH/PUSCH it schedules
+    Schedules,
+    /// On a PDSCH/PUSCH: the PDCCH scheduling it
+    ScheduledBy,
     /// On a PDSCH: the uplink row carrying its HARQ ACK
     FeedbackAt,
     /// On an uplink row carrying HARQ ACK bits: the PDSCHs it answers
@@ -265,6 +269,8 @@ impl LinkKind {
         match self {
             LinkKind::Carrier => "⬆ carrier",
             LinkKind::Carried => "⬇ carries",
+            LinkKind::Schedules => "➡ schedules",
+            LinkKind::ScheduledBy => "⬅ scheduled by",
             LinkKind::FeedbackAt => "↪ feedback at",
             LinkKind::FeedbackFor => "↩ feedback for",
         }
@@ -325,6 +331,8 @@ fn link_lines(trace: &Trace, events: &[Trace]) -> Vec<(LinkKind, Links)> {
     [
         (LinkKind::Carrier, &relation.parent, true),
         (LinkKind::Carried, &relation.child, false),
+        (LinkKind::Schedules, &relation.schedules, true),
+        (LinkKind::ScheduledBy, &relation.scheduled_by, true),
         (LinkKind::FeedbackAt, &relation.feedback_at, true),
         (LinkKind::FeedbackFor, &relation.feedback_for, false),
     ]
@@ -690,7 +698,7 @@ mod tests {
         let lines = shown(&events, "981.10 PDSCH");
         assert_eq!(
             lines.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
-            [LinkKind::Carried, LinkKind::FeedbackAt]
+            [LinkKind::Carried, LinkKind::ScheduledBy, LinkKind::FeedbackAt]
         );
         assert!(
             lines[0]
@@ -700,7 +708,8 @@ mod tests {
                 .contains(&(Layer::MAC, "LCID:1 len=11 PAD:len=18".into(), None)),
             "{lines:?}"
         );
-        assert_eq!(lines[1].1, Some(vec![(Layer::PHY, "PUCCH 981.18".into(), Some("11".into()))]));
+        assert_eq!(lines[1].1, Some(vec![(Layer::PHY, "PDCCH 981.10".into(), None)]));
+        assert_eq!(lines[2].1, Some(vec![(Layer::PHY, "PUCCH 981.18".into(), Some("11".into()))]));
     }
 
     #[test]
@@ -710,6 +719,17 @@ mod tests {
             shown(&events, "983.18 PUCCH"),
             [(LinkKind::FeedbackFor, Some(vec![(Layer::PHY, "PDSCH 983.6".into(), None)]))]
         );
+    }
+
+    #[test]
+    fn a_pdcch_shows_the_data_it_schedules() {
+        let events = capture();
+        assert_eq!(
+            shown(&events, "982.15 PDCCH"),
+            [(LinkKind::Schedules, Some(vec![(Layer::PHY, "PUSCH 982.19".into(), None)]))]
+        );
+        // The PDCCH of this PDSCH is not in the excerpt
+        assert!(shown(&events, "987.7 PDSCH").contains(&(LinkKind::ScheduledBy, None)));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use std::ops::Range;
 use tramex_tools::data::Trace;
 use tramex_tools::interface::association::{AssociationRules, Associator};
+use tramex_tools::interface::parse_config::FileMetadata;
 
 /// Core data store that owns all events
 pub struct EventStore {
@@ -152,11 +153,16 @@ impl EventStore {
     }
 
     /// Associate the events added from `batch_start` on, and search again the ones
-    /// whose association was pending. `dl_mu` is the capture's numerology.
+    /// whose association was pending. `metadata` describes the capture.
     ///
     /// Returns the events before `batch_start` whose relation changed.
-    pub fn compute_associations(&mut self, rules: &AssociationRules, batch_start: usize, dl_mu: Option<u8>) -> Vec<usize> {
-        self.associator.advance(&mut self.events, rules, batch_start, dl_mu)
+    pub fn compute_associations(
+        &mut self,
+        rules: &AssociationRules,
+        batch_start: usize,
+        metadata: &FileMetadata,
+    ) -> Vec<usize> {
+        self.associator.advance(&mut self.events, rules, batch_start, metadata)
     }
 }
 
