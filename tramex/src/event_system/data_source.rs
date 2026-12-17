@@ -132,9 +132,17 @@ pub trait DataSource: Send {
 #[cfg(target_arch = "wasm32")]
 pub trait DataSource {
     /// Poll for new events (non-blocking)
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors met while reading the source.
     fn poll(&mut self) -> Result<Vec<Trace>, Vec<TramexError>>;
 
     /// Request more data
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors met while requesting the data.
     fn request_more(&mut self, layers: &Layers) -> Result<(), Vec<TramexError>>;
 
     /// Check if source is in auto-loading mode

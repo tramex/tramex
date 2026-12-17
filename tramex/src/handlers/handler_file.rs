@@ -68,19 +68,12 @@ impl FileHandler {
     fn parse_current_url() -> Option<String> {
         #[cfg(target_arch = "wasm32")]
         {
-            match web_sys::window() {
-                Some(window) => {
-                    let location = window.location();
-                    if let Ok(href) = location.href() {
-                        if let Ok(url) = web_sys::Url::new(&href) {
-                            let search_params = url.search_params();
-                            if let Some(url_f) = search_params.get("files_url") {
-                                return Some(url_f);
-                            }
-                        }
-                    }
-                }
-                _ => {}
+            if let Some(window) = web_sys::window()
+                && let Ok(href) = window.location().href()
+                && let Ok(url) = web_sys::Url::new(&href)
+                && let Some(url_f) = url.search_params().get("files_url")
+            {
+                return Some(url_f);
             }
         }
         None
