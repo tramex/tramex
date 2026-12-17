@@ -4,7 +4,7 @@
 //! colored by HARQ process number, with the UL and DL processes apart. The focused event arrow is highlighted.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::{HfnTracker, LinkKind, NAVIGATE_REQUEST_ID};
+use crate::panels::{HfnTracker, LinkKind, NAVIGATE_REQUEST_ID, related_rows};
 use crate::theme::ThemeColors;
 use egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 use std::collections::BTreeSet;
@@ -787,28 +787,6 @@ fn answered_processes(trace: &Trace, events: &[Trace]) -> BTreeSet<HarqProcess> 
             _ => None,
         })
         .collect()
-}
-
-/// Rows directly related to `event` (at `index`): for a PHY trace, the data it schedules
-/// or its PDCCH, and its HARQ feedback or the PDSCHs it answers; for any other trace,
-/// the PHY trace carrying it. Each comes with its link, read from `event`.
-fn related_rows(event: &Trace, index: usize, events: &[Trace]) -> Vec<(LinkKind, usize)> {
-    if event.layer != Layer::PHY {
-        return crate::panels::focus_phy(event, index, events)
-            .map(|(row, _)| (LinkKind::Carrier, row))
-            .into_iter()
-            .collect();
-    }
-    let relation = &event.relation;
-    [
-        (LinkKind::Schedules, &relation.schedules),
-        (LinkKind::ScheduledBy, &relation.scheduled_by),
-        (LinkKind::FeedbackAt, &relation.feedback_at),
-        (LinkKind::FeedbackFor, &relation.feedback_for),
-    ]
-    .into_iter()
-    .flat_map(|(kind, status)| status.get_indices().into_iter().flatten().map(move |row| (kind, *row)))
-    .collect()
 }
 
 #[cfg(test)]

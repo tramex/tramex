@@ -1182,7 +1182,7 @@ Each panel resolves the carrier inside its own `on_event_focused` with `focus_ph
 
 | Panel | Behaviour when a non-PHY trace with a carrier is focused |
 |-------|---------------------------------------------------------|
-| Resource Blocks | `focused_trace_index`/`focused_phy_info` set to the carrier: grid centred and cells highlighted exactly like a directly focused PHY |
+| Resource Blocks | `focused_trace_index`/`focused_phy_info` set to the carrier: grid centred and cells highlighted exactly like a directly focused PHY. When a PHY trace is selected itself, the blocks it is linked to (`linked`, from `related_rows`) are outlined, and `link_slots` gives the signs shown in the slot headers |
 | Power | Window centred on the carrier's SFN, carrier sample highlighted when it has one |
 | HARQ | `related: Vec<(LinkKind, usize)>` (the carrier, or the scheduling and feedback links of a PHY trace); related arrows keep the color of their HARQ process, with a light background and the sign of the link (`LinkKind::sign`) on the right, scroll and buffer rebuild target the carrier |
 

@@ -448,6 +448,7 @@ The Resource Blocks panel visualizes the 5G NR Physical Resource Block (PRB) all
 **Features:**
 - Auto-centers on focused PHY event; when a MAC, RLC, PDCP, RRC or NAS trace is focused, centers on the PHY trace carrying it
 - Highlights cells belonging to the focused event (or its carrying PHY trace)
+- When a PHY trace is focused, the blocks directly linked to it (its PDCCH, the data it schedules, its HARQ feedback) are outlined and keep the color of their channel. The sign of the link is shown in the header of their slot, with the same signs as the Message and HARQ panels, and hovering the block names it. A HARQ feedback is sent several slots later: in symbol view, scroll right to see it, or switch to slot view
 - Displays frame range at the top
 - Hover over cells for detailed PHY allocation info
 - Grays out slots outside the received event range

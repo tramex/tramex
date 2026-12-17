@@ -77,6 +77,28 @@ pub(crate) fn focus_phy<'a>(event: &'a Trace, index: usize, events: &'a [Trace])
     carrier_phy(event, events)
 }
 
+/// Rows directly related to `event` (at `index`): for a PHY trace, the data it schedules
+/// or its PDCCH, and its HARQ feedback or the PDSCHs it answers; for any other trace,
+/// the PHY trace carrying it. Each comes with its link, read from `event`.
+pub(crate) fn related_rows(event: &Trace, index: usize, events: &[Trace]) -> Vec<(LinkKind, usize)> {
+    if event.layer != Layer::PHY {
+        return focus_phy(event, index, events)
+            .map(|(row, _)| (LinkKind::Carrier, row))
+            .into_iter()
+            .collect();
+    }
+    let relation = &event.relation;
+    [
+        (LinkKind::Schedules, &relation.schedules),
+        (LinkKind::ScheduledBy, &relation.scheduled_by),
+        (LinkKind::FeedbackAt, &relation.feedback_at),
+        (LinkKind::FeedbackFor, &relation.feedback_for),
+    ]
+    .into_iter()
+    .flat_map(|(kind, status)| status.get_indices().into_iter().flatten().map(move |row| (kind, *row)))
+    .collect()
+}
+
 /// Node that logged `trace`: its merged-log Node, or the gNB for a row of an
 /// ordinary log, which panels read as the gNB's as they always have
 pub(crate) fn logged_by(trace: &Trace) -> SourceLog {
