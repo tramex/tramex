@@ -1,4 +1,4 @@
-//! Trace relation structures: parent/child associations and HARQ feedback links
+//! Trace relation structures: parent/child associations, HARQ feedback and scheduling links
 
 /// Status of a trace association attempt
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -84,6 +84,10 @@ pub struct TraceRelation {
     pub feedback_at: AssociationStatus,
     /// On a PUCCH/PUSCH carrying HARQ ACK bits: the PDSCHs it answers
     pub feedback_for: AssociationStatus,
+    /// On a PDCCH: the PDSCH/PUSCH it schedules
+    pub schedules: AssociationStatus,
+    /// On a PDSCH/PUSCH: the PDCCH scheduling it
+    pub scheduled_by: AssociationStatus,
 }
 
 impl TraceRelation {

@@ -141,6 +141,8 @@ The Message panel is fixed in the center of the window and displays the detailed
 - **Links**: one line per kind of link that applies to the trace. Each linked trace shows its layer and a condensed name (channel and `frame.slot` for PHY, the message name otherwise); hovering shows its first line, clicking goes to it. More than six links fold into a **+N** menu.
   - **⬆ carrier**: the trace carrying this one (the PHY channel of a MAC, RLC, PDCP or RRC trace, the RRC message of a NAS message...)
   - **⬇ carries**: the traces this one carries
+  - **➡ schedules**: on a PDCCH, the PDSCH or PUSCH it schedules (5G only)
+  - **⬅ scheduled by**: on a PDSCH or PUSCH, the PDCCH scheduling it (5G only)
   - **↪ feedback at**: on a PDSCH, the PUCCH or PUSCH carrying its HARQ ACK, with the ACK bits as squares (green for ACK, red for NACK)
   - **↩ feedback for**: on a PUCCH or PUSCH carrying ACK bits, the PDSCHs it answers
 
@@ -148,6 +150,8 @@ The Message panel is fixed in the center of the window and displays the detailed
 - **Full message** (when **Show full message** is on): the fields the merger added to a merged row, then the rest of the trace, with a button to copy the whole trace.
 
 **HARQ feedback links:** a PDSCH sent at `frame.slot` with `k1=N` is answered `N` slots later by the uplink row that carries `ack=` bits for the same UE, cell and RNTI, logged by the same Node. The slot count of a frame comes from the capture's `dl_mu` (20 slots when the capture does not say). When two rows carry ACK bits on that slot, no link is made. One row can answer several PDSCHs; which bit answers which PDSCH is not resolved.
+
+**Scheduling links:** a PDCCH with a DCI `0_x` schedules the PUSCH sent `k2` slots later, one with a DCI `1_x` schedules the PDSCH sent `k0` slots later, for the same cell and RNTI, logged by the same Node. `k2` is on the PDCCH; `k0` comes from the RRC messages of the capture and is 0 when they do not give it (the usual case: same slot). No link is made when several rows qualify, or when the HARQ process or `rv_idx` differ. A Msg3 shows *not found*: it is scheduled by the RAR and not by a PDCCH.
 
 **AI Explain feature** (when enabled):
 - **AI Explain button**: Sends the current trace to a configured AI provider (e.g., Mistral) for an explanation
@@ -444,6 +448,7 @@ The Resource Blocks panel visualizes the 5G NR Physical Resource Block (PRB) all
 **Features:**
 - Auto-centers on focused PHY event; when a MAC, RLC, PDCP, RRC or NAS trace is focused, centers on the PHY trace carrying it
 - Highlights cells belonging to the focused event (or its carrying PHY trace)
+- When a PHY trace is focused, the blocks directly linked to it (its PDCCH, the data it schedules, its HARQ feedback) are outlined and keep the color of their channel. The sign of the link is shown in the header of their slot, with the same signs as the Message and HARQ panels, and hovering the block names it. A HARQ feedback is sent several slots later: in symbol view, scroll right to see it, or switch to slot view
 - Displays frame range at the top
 - Hover over cells for detailed PHY allocation info
 - Grays out slots outside the received event range
@@ -458,8 +463,8 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 
 **Layout:**
 - Two vertical lifelines: **UE** and **BST**
-- Arrows colored by HARQ process number (0-15)
-- Legend shows active HARQ processes with their colors
+- Arrows colored by HARQ process (0-15), with different colors for DL and UL
+- Legend shows active HARQ processes with their colors, DL on the first row and UL on the second
 
 **Supported channels:**
 | Channel | Direction | Role |
@@ -471,19 +476,23 @@ The HARQ panel provides a chronograph-style visualization of PHY layer events, s
 
 **Arrow labels:**
 - **PDCCH**: `PDCCH dci={format} ndi={} rv_idx={}`
-- **PDSCH**: `PDSCH harq={} retx={} rv_idx={}`
-- **PUSCH**: `PUSCH harq={} retx={} rv_idx={} crc={OK/KO} {ACK/NACK}`
-- **PUCCH**: `PUCCH format={} {ACK/NACK}`
+- **PDSCH**: `PDSCH retx={} rv_idx={}`
+- **PUSCH**: `PUSCH retx={} rv_idx={} crc={OK/KO} ack={bits}`
+- **PUCCH**: `PUCCH format={} ack={bits}`
+
+The color of the arrow gives its HARQ process (see the legend). UL and DL processes are numbered apart: UL 3 and DL 3 have nothing in common, and each has its own color. A PDCCH belongs to the process of the data it schedules: UL for DCI `0_x` (PUSCH), DL for DCI `1_x` (PDSCH).
 
 **Filtering:**
 - Automatically filters out non-HARQ events (MIB/SIB broadcasts, CSI-only PUCCH)
-- It is possible to filter by HARQ process to better understand the sequence
+- Click a process in the legend to show only its PDCCH and PDSCH, with the PUCCH or PUSCH acknowledging them (DL), or its PDCCH and PUSCH (UL); click it again to show everything
 
 **Features:**
 - Color-coded HARQ processes for easy tracking
 - Focused event highlighted with background bar
-- When a MAC, RLC, PDCP, RRC or NAS trace is focused, the PHY trace carrying it is highlighted in the "related" color (lighter blue, as in the chronographs) and scrolled into view
-- When a PDSCH is focused, the PUCCH or PUSCH carrying its HARQ feedback is highlighted in the "related" color; when that row is focused, every PDSCH it answers is (see the Message panel for how they are linked)
+- When a MAC, RLC, PDCP, RRC or NAS trace is focused, the PHY trace carrying it is highlighted and scrolled into view
+- A highlighted row keeps the color of its HARQ process: its arrow is thicker, on a light background, and the sign of its link to the focused trace is shown on the right. The signs are the ones of the Message panel (**⬆** carrier, **➡** schedules, **⬅** scheduled by, **↪** feedback at, **↩** feedback for); hovering the row names the link
+- When a PDSCH is focused, the PUCCH or PUSCH carrying its HARQ feedback is highlighted; when that row is focused, every PDSCH it answers is (see the Message panel for how they are linked)
+- When a PDCCH is focused, the PDSCH or PUSCH it schedules is highlighted the same way, and the other way round. Only direct links are: a PDCCH does not highlight the ACK of its PDSCH
 - Click an arrow to navigate to the corresponding trace
 - Auto-scrolls to centered on focused event
 - Track retransmissions via `retx` and `rv_idx` fields
@@ -576,7 +585,7 @@ The merge stops and writes nothing when:
 
 ### Reading a merged log
 
-Open a saved merged log with **Open file...**. Each row of a merged log belongs to the Node that logged it, and the Message panel shows it (for example `GNB · line 1113 + UE · line 7209` for a Merged row). Association runs in each Node's own capture order, so a merged log gives the same parent links as each capture opened on its own. HARQ feedback links stay within a Node. The radio panels read the merged fields: see the HARQ, Power and Chronograph sections. The log format is described in [Log File Format](./amarisoft-resources/log_file_format.md#tramex-merged-log).
+Open a saved merged log with **Open file...**. Each row of a merged log belongs to the Node that logged it, and the Message panel shows it (for example `GNB · line 1113 + UE · line 7209` for a Merged row). Association runs in each Node's own capture order, so a merged log gives the same parent links as each capture opened on its own. HARQ feedback and scheduling links stay within a Node. The radio panels read the merged fields: see the HARQ, Power and Chronograph sections. The log format is described in [Log File Format](./amarisoft-resources/log_file_format.md#tramex-merged-log).
 
 ---
 
@@ -627,8 +636,8 @@ The **Parameters** tab exposes runtime values that used to be hard-coded constan
 | File batch size | 100 | Events parsed per batch when loading a file |
 | WebSocket max request size | 1024 | Max events per `log_get` request (64–4096) |
 | WebSocket history | 12 h | How far back the server is asked for logs — applies to the next request |
-| NAS/RRC and NGAP/NAS window | 10 | Traces searched in each direction to link NAS with its RRC/NGAP message — applies to newly computed relations |
-| PHY relation window | 32 | Traces searched in each direction to link MAC/RLC/PDCP/RRC/NAS with the PHY trace carrying it — applies to newly computed relations |
+| NAS/RRC and NGAP/NAS window | 24 traces | Traces searched in each direction to link NAS with its RRC/NGAP message — applies to newly computed relations |
+| PHY relation window | 50 ms | Longest time between a MAC/RLC/PDCP/RRC/NAS message and the PDSCH/PUSCH carrying it (1–1000 ms). A longer window can link messages to the wrong PDSCH/PUSCH — applies to newly computed relations |
 
 ---
 

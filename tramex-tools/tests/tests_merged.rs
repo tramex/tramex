@@ -241,3 +241,19 @@ fn merged_ngap_rows_keep_their_core_line_and_fields() {
     let merged = trace.merged.as_ref().expect("merged row");
     assert_eq!(merged.fields, vec![("mme_stream".to_string(), "3".to_string())]);
 }
+
+#[test]
+fn a_ue_row_finds_its_carrier_when_the_clocks_differ() {
+    // The UE's clock is 2 h 45 min 54.551 s behind the gNB's; the Merged row has the gNB's time.
+    let text = |ue_time: &str| {
+        format!(
+            "# TRAMEX-MERGED 1\n\
+             # Tramex-Inputs: {{\"gnb\":\"gnb.log\",\"mme\":null,\"mme_offset_ms\":null,\"ue\":\"ue.log\",\"ue_offset_ms\":9954551}}\n\
+             {MERGED_PDSCH}\nUE line=7210 | {ue_time} [MAC] DL 0001 00 479f  LCID:1 len=30\n"
+        )
+    };
+    // 4 ms after the PDSCH
+    assert_eq!(parents(&text("07:48:56.795")), vec![vec![], vec![0]]);
+    // 60 ms after it: another PDSCH, missing here, carried this row
+    assert_eq!(parents(&text("07:48:56.851")), vec![Vec::<usize>::new(); 2]);
+}

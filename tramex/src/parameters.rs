@@ -26,8 +26,8 @@ pub struct Parameters {
     /// Search window in traces for NAS/RRC and NGAP/NAS relations
     pub relation_search_window: usize,
 
-    /// Search window in traces for higher-layer to PHY relations
-    pub phy_relation_search_window: usize,
+    /// Search window in milliseconds for higher-layer to PHY relations
+    pub phy_relation_window_ms: i64,
 
     /// Maximum number of arrows kept in the HARQ panel buffer
     pub harq_max_arrows: usize,
@@ -52,7 +52,7 @@ impl Default for Parameters {
     fn default() -> Self {
         Self {
             relation_search_window: tramex_tools::interface::association::ASSOCIATION_SEARCH_WINDOW,
-            phy_relation_search_window: tramex_tools::interface::association::AssociationRules::new().max_window_size(),
+            phy_relation_window_ms: tramex_tools::interface::association::PHY_CARRIER_WINDOW_MS,
             harq_max_arrows: crate::panels::harq_panel::DEFAULT_MAX_ARROWS,
             chronograph_max_arrows: crate::panels::chronograph::DEFAULT_MAX_ARROWS,
             chronograph_mac_max_arrows: crate::panels::chronograph_mac::DEFAULT_MAX_ARROWS,
@@ -87,14 +87,27 @@ impl Parameters {
         ui.add_space(4.0);
 
         ui.label(egui::RichText::new("Relations").strong());
-        ui.label(egui::RichText::new("Traces searched per direction; applies to newly computed relations").small());
+        ui.label(egui::RichText::new("How far to search in each direction; applies to newly computed relations").small());
         ui.horizontal(|ui| {
             ui.label("NAS/RRC and NGAP/NAS window:");
-            ui.add(egui::DragValue::new(&mut self.relation_search_window).range(1..=10_000));
+            ui.add(
+                egui::DragValue::new(&mut self.relation_search_window)
+                    .range(1..=10_000)
+                    .suffix(" traces"),
+            )
+            .on_hover_text("Number of traces searched to link NAS with its RRC or NGAP message");
         });
         ui.horizontal(|ui| {
             ui.label("PHY relation window:");
-            ui.add(egui::DragValue::new(&mut self.phy_relation_search_window).range(1..=10_000));
+            ui.add(
+                egui::DragValue::new(&mut self.phy_relation_window_ms)
+                    .range(1..=1000)
+                    .suffix(" ms"),
+            )
+            .on_hover_text(
+                "Longest time between a MAC, RLC, PDCP, RRC or NAS message and the PDSCH/PUSCH carrying it. \
+                 A longer window can link messages to the wrong PDSCH/PUSCH",
+            );
         });
         ui.add_space(4.0);
 
@@ -127,5 +140,19 @@ impl Parameters {
         if ui.button("Reset to defaults").clicked() {
             *self = Self::default();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The PHY window saved by older versions counted traces: it must not be read as milliseconds
+    #[test]
+    fn the_phy_window_saved_in_traces_is_dropped() {
+        let saved = r#"{"relation_search_window": 40, "phy_relation_search_window": 1024}"#;
+        let params: Parameters = serde_json::from_str(saved).expect("old parameters load");
+        assert_eq!(params.relation_search_window, 40);
+        assert_eq!(params.phy_relation_window_ms, 50);
     }
 }

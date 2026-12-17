@@ -206,7 +206,7 @@ fn parse_coreset(cs: &Value, bwp_start: u16, pci: Option<u16>) -> Option<Coreset
 }
 
 /// First value for `key` in a depth-first search of the JSON tree
-fn find_key<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+pub(crate) fn find_key<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     match value {
         Value::Object(map) => map.get(key).or_else(|| map.values().find_map(|v| find_key(v, key))),
         Value::Array(items) => items.iter().find_map(|v| find_key(v, key)),
@@ -220,7 +220,7 @@ fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
 }
 
 /// JSON number as a u8 id
-fn as_u8(value: &Value) -> Option<u8> {
+pub(crate) fn as_u8(value: &Value) -> Option<u8> {
     value.as_u64().and_then(|v| u8::try_from(v).ok())
 }
 

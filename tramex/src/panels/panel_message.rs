@@ -1,6 +1,6 @@
 //! Message panel
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::PanelView;
+use crate::panels::{LinkKind, PanelView};
 use eframe::egui;
 
 #[cfg(feature = "ai")]
@@ -246,31 +246,6 @@ impl super::PanelView for MessageBox {
     }
 }
 
-/// Kinds of link shown under the header, one line each
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LinkKind {
-    /// The trace carrying this one (a PHY channel, an RRC message...)
-    Carrier,
-    /// The traces this one carries
-    Carried,
-    /// On a PDSCH: the uplink row carrying its HARQ ACK
-    FeedbackAt,
-    /// On an uplink row carrying HARQ ACK bits: the PDSCHs it answers
-    FeedbackFor,
-}
-
-impl LinkKind {
-    /// Line title
-    fn title(self) -> &'static str {
-        match self {
-            LinkKind::Carrier => "⬆ carrier",
-            LinkKind::Carried => "⬇ carries",
-            LinkKind::FeedbackAt => "↪ feedback at",
-            LinkKind::FeedbackFor => "↩ feedback for",
-        }
-    }
-}
-
 /// A linked trace, as shown on a link line
 #[derive(Debug, Clone, PartialEq)]
 struct LinkTarget {
@@ -325,6 +300,8 @@ fn link_lines(trace: &Trace, events: &[Trace]) -> Vec<(LinkKind, Links)> {
     [
         (LinkKind::Carrier, &relation.parent, true),
         (LinkKind::Carried, &relation.child, false),
+        (LinkKind::Schedules, &relation.schedules, true),
+        (LinkKind::ScheduledBy, &relation.scheduled_by, true),
         (LinkKind::FeedbackAt, &relation.feedback_at, true),
         (LinkKind::FeedbackFor, &relation.feedback_for, false),
     ]
@@ -402,7 +379,7 @@ fn display_log(ui: &mut egui::Ui, curr_trace: &Trace, links: &[(LinkKind, Links)
         ui.horizontal_wrapped(|ui| {
             ui.add_sized(
                 [96.0, ui.spacing().interact_size.y],
-                egui::Label::new(egui::RichText::new(kind.title()).color(colors.text_weak)),
+                egui::Label::new(egui::RichText::new(kind.to_string()).color(colors.text_weak)),
             );
             match links {
                 Links::Found(targets) => {
@@ -690,7 +667,7 @@ mod tests {
         let lines = shown(&events, "981.10 PDSCH");
         assert_eq!(
             lines.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
-            [LinkKind::Carried, LinkKind::FeedbackAt]
+            [LinkKind::Carried, LinkKind::ScheduledBy, LinkKind::FeedbackAt]
         );
         assert!(
             lines[0]
@@ -700,7 +677,8 @@ mod tests {
                 .contains(&(Layer::MAC, "LCID:1 len=11 PAD:len=18".into(), None)),
             "{lines:?}"
         );
-        assert_eq!(lines[1].1, Some(vec![(Layer::PHY, "PUCCH 981.18".into(), Some("11".into()))]));
+        assert_eq!(lines[1].1, Some(vec![(Layer::PHY, "PDCCH 981.10".into(), None)]));
+        assert_eq!(lines[2].1, Some(vec![(Layer::PHY, "PUCCH 981.18".into(), Some("11".into()))]));
     }
 
     #[test]
@@ -710,6 +688,17 @@ mod tests {
             shown(&events, "983.18 PUCCH"),
             [(LinkKind::FeedbackFor, Some(vec![(Layer::PHY, "PDSCH 983.6".into(), None)]))]
         );
+    }
+
+    #[test]
+    fn a_pdcch_shows_the_data_it_schedules() {
+        let events = capture();
+        assert_eq!(
+            shown(&events, "982.15 PDCCH"),
+            [(LinkKind::Schedules, Some(vec![(Layer::PHY, "PUSCH 982.19".into(), None)]))]
+        );
+        // The PDCCH of this PDSCH is not in the excerpt
+        assert!(shown(&events, "987.7 PDSCH").contains(&(LinkKind::ScheduledBy, None)));
     }
 
     #[test]

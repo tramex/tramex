@@ -27,7 +27,7 @@ const FRAMES_PER_HFN: usize = 1024;
 const DEFAULT_SLOTS_PER_FRAME: usize = 20;
 
 /// Default X window size in frames (1 frame = 10ms)
-const DEFAULT_WINDOW_FRAMES: u16 = 10;
+const DEFAULT_WINDOW_FRAMES: u16 = 50;
 
 /// Width reserved on the left for Y axis labels
 const Y_LABEL_WIDTH: f32 = 56.0;

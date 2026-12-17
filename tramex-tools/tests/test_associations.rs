@@ -1,9 +1,12 @@
 use std::path::Path;
 use tramex_tools::data::Data;
-use tramex_tools::interface::association::AssociationRules;
+use tramex_tools::interface::association::{
+    AssociationRules, AssociationStatus, Associator, CaptureOrder, ToPhyRule, TraceMatcher,
+};
 use tramex_tools::interface::interface_file::file_handler::File;
 use tramex_tools::interface::interface_types::InterfaceTrait;
-use tramex_tools::interface::layer::Layers;
+use tramex_tools::interface::layer::{Layer, Layers};
+use tramex_tools::interface::types::SourceLog;
 
 fn get_path(p: &str) -> String {
     if std::env::current_dir().unwrap().ends_with("tramex-tools") {
@@ -274,4 +277,92 @@ fn test_ue_phy_associations() {
     parents_contain(&data, "LCID:1 len=11", pdsch_181_10);
     parents_contain(&data, "RLC] DL 0001 SRB1 D/C=1 P=1 SI=00 SN=0", pdsch_181_10);
     parents_contain(&data, "PDCP] DL 0001 SRB1 SN=0", pdsch_181_10);
+}
+
+/// Every trace of `content`, before any association
+fn load_text(content: &str) -> Data {
+    let mut file = File::new_file_content("capture.log".into(), content.to_string());
+    let mut data = Data::default();
+    while !file.full_read {
+        file.get_more_data(Layers::all_debug(), &mut data).expect("log loads");
+    }
+    data
+}
+
+/// A UE capture: an UL RLC row at 10:00:00.000, `others` rows of other layers, and a
+/// PUSCH logged at `pusch_time`
+fn ue_rlc_then_pusch(others: usize, pusch_time: &str) -> String {
+    let other = "10:00:00.000 [RLC] DL 0001 DRB1 D/C=1 P=0 SI=00 SN=1\n".repeat(others);
+    format!(
+        "# lteue version 2026-06-12\n\
+         10:00:00.000 [RLC] UL 0001 SRB2 D/C=1 P=1 SI=00 SN=0\n\
+         {other}\
+         {pusch_time} [PHY] UL 0001 00 479f   376.8 PUSCH: harq=0 prb=73:30 symb=0:14 CW0: tb_len=4033 mod=8 rv_idx=0 retx=0\n"
+    )
+}
+
+/// Rules for a UE capture
+fn ue_rules() -> AssociationRules {
+    let mut rules = AssociationRules::new();
+    rules.set_perspective(SourceLog::UE);
+    rules
+}
+
+#[test]
+fn the_phy_carrier_is_searched_by_time_not_by_number_of_traces() {
+    // Many rows between the message and its carrier, but only 4 ms
+    let mut data = load_text(&ue_rlc_then_pusch(500, "10:00:00.004"));
+    data.compute_all_associations(&ue_rules());
+    assert_eq!(data.events[0].relation.parent, AssociationStatus::Found(vec![501]));
+
+    // The very next row, but too late to carry the message
+    let mut data = load_text(&ue_rlc_then_pusch(0, "10:00:00.051"));
+    data.compute_all_associations(&ue_rules());
+    assert_eq!(data.events[0].relation.parent, AssociationStatus::NotFound);
+
+    // The window can be changed
+    let mut rules = AssociationRules::with_windows(24, 51);
+    rules.set_perspective(SourceLog::UE);
+    let mut data = load_text(&ue_rlc_then_pusch(0, "10:00:00.051"));
+    data.compute_all_associations(&rules);
+    assert_eq!(data.events[0].relation.parent, AssociationStatus::Found(vec![1]));
+}
+
+#[test]
+fn the_phy_carrier_is_found_over_midnight() {
+    let content = ue_rlc_then_pusch(0, "00:00:00.002").replace("10:00:00.000", "23:59:59.998");
+    let mut data = load_text(&content);
+    data.compute_all_associations(&ue_rules());
+    assert_eq!(data.events[0].relation.parent, AssociationStatus::Found(vec![1]));
+}
+
+/// A search for the carrier waits until 50 ms of traces are loaded after the message
+#[test]
+fn a_message_waits_for_its_phy_window() {
+    let all = load_text(&ue_rlc_then_pusch(100, "10:00:00.051"));
+    let mut associator = Associator::new();
+    let mut loaded = all.events[..101].to_vec();
+    associator.advance(&mut loaded, &ue_rules(), 0, &all.metadata);
+    assert_eq!(loaded[0].relation.parent, AssociationStatus::Pending);
+
+    loaded.push(all.events[101].clone());
+    let updated = associator.advance(&mut loaded, &ue_rules(), 101, &all.metadata);
+    assert_eq!(loaded[0].relation.parent, AssociationStatus::NotFound);
+    assert!(updated.contains(&0), "the settled message is reported");
+}
+
+#[test]
+fn core_messages_have_no_phy_carrier() {
+    let data = load_text("10:00:00.000 [NAS] UL 0001 5GMM: Registration request\n");
+    let status = |perspective| {
+        TraceMatcher::find_relative(
+            0,
+            &data.events,
+            &CaptureOrder::default(),
+            &ToPhyRule::new(Layer::NAS),
+            perspective,
+        )
+    };
+    assert_eq!(status(SourceLog::MME), AssociationStatus::NotApplicable);
+    assert_eq!(status(SourceLog::ENB), AssociationStatus::NotFound);
 }

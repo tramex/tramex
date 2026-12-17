@@ -6,9 +6,11 @@
 //! Uses real PHY trace data (PDSCH/PUSCH) to populate the grid.
 
 use crate::event_system::{EventContext, EventSubscriber, PanelGroup};
-use crate::panels::{HfnTracker, NAVIGATE_REQUEST_ID};
+use crate::panels::{HfnTracker, LinkKind, NAVIGATE_REQUEST_ID, related_rows};
 use crate::theme::ThemeColors;
 use egui::{Color32, CursorIcon, PopupAnchor, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use std::collections::BTreeMap;
+use tramex_tools::interface::layer::Layer;
 use tramex_tools::interface::parser::parser_phy::{PHYChannelData, PHYChannelType, PHYInfos};
 use tramex_tools::{data::AdditionalInfos, data::Trace, errors::TramexError};
 
@@ -303,6 +305,15 @@ pub struct ResourceBlocks {
     #[serde(skip)]
     focused_hfn: Option<u32>,
 
+    /// PHY row the user selected, whose links are shown. `None` when the grid is
+    /// centred on the carrier of another trace: that carrier is the link.
+    #[serde(skip)]
+    selected_phy: Option<usize>,
+
+    /// Rows linked to the selected one (see [`related_rows`])
+    #[serde(skip)]
+    linked: Vec<(LinkKind, usize)>,
+
     /// Set when the view needs to auto-scroll to bring the focused event into view
     #[serde(skip)]
     scroll_pending: bool,
@@ -332,13 +343,15 @@ impl ResourceBlocks {
             slots: Vec::new(),
             phy_events: Vec::new(),
             ssb_configs: Vec::new(),
-            cell_size: 10.0,
+            cell_size: 7.0,
             start_limit: (0, 0, 0),
             end_limit: (0, 0, 0),
             hfn_tracker: HfnTracker::default(),
             focused_trace_index: None,
             focused_phy_info: None,
             focused_hfn: None,
+            selected_phy: None,
+            linked: Vec::new(),
             scroll_pending: false,
             needs_rebuild: true,
             view_mode: ViewMode::default(),
@@ -580,6 +593,31 @@ impl ResourceBlocks {
         Some((hfn as usize * frame_per_hfn + phy.frame as usize) * spf + phy.slot as usize)
     }
 
+    /// Link of the selected row to the row at `index`
+    fn link_to(&self, index: usize) -> Option<LinkKind> {
+        self.linked.iter().find(|(_, row)| *row == index).map(|(kind, _)| *kind)
+    }
+
+    /// Signs of the links, by global slot of the rows they lead to
+    fn link_slots(&self) -> BTreeMap<usize, String> {
+        let mut slots: BTreeMap<usize, String> = BTreeMap::new();
+        for (kind, row) in &self.linked {
+            // Events are cached in trace order
+            let Ok(cached) = self.phy_events.binary_search_by_key(row, |event| event.trace_index) else {
+                continue;
+            };
+            let event = &self.phy_events[cached];
+            let frame = event.hfn as usize * self.frame_per_hfn() + event.phy_info.frame as usize;
+            let signs = slots
+                .entry(frame * self.slots_per_frame() + event.phy_info.slot as usize)
+                .or_default();
+            if !signs.contains(kind.sign()) {
+                signs.push_str(kind.sign());
+            }
+        }
+        slots
+    }
+
     /// Check if a slot is within the received event limits
     fn is_slot_within_limits(&self, hfn: u32, frame: u16, slot: u8) -> bool {
         // If limits not initialized (still at (0,0)), consider all slots valid
@@ -665,7 +703,7 @@ impl ResourceBlocks {
         // Control bar at the top
         ui.horizontal(|ui| {
             ui.label("Cell size:");
-            ui.add(egui::Slider::new(&mut self.cell_size, 6.0..=24.0).show_value(false));
+            ui.add(egui::Slider::new(&mut self.cell_size, 5.0..=24.0).show_value(false));
 
             ui.separator();
 
@@ -755,6 +793,8 @@ impl ResourceBlocks {
             (start, end)
         });
 
+        let link_slots = self.link_slots();
+
         // Single ScrollArea for the entire grid.
         // Headers and labels are drawn as overlays pinned to the viewport edges.
         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
@@ -822,6 +862,8 @@ impl ResourceBlocks {
             let mut hovered_slot_idx: Option<usize> = None;
             let mut hovered_prb: Option<usize> = None;
             let pointer_pos = ui.ctx().pointer_hover_pos();
+            // Outline of the linked blocks, drawn over the cells
+            let mut outline: Vec<[Pos2; 2]> = Vec::new();
 
             match self.view_mode {
                 ViewMode::Symbol => {
@@ -866,6 +908,38 @@ impl ResourceBlocks {
                                             Stroke::new(1.5, theme.text_strong),
                                             STROKE_KIND_STYLE,
                                         );
+                                    }
+
+                                    // Outline linked blocks: the sides where the block ends
+                                    if let Some(row) = slot.event_indices[prb][symbol]
+                                        && self.link_to(row).is_some()
+                                    {
+                                        let in_block = |prb: Option<usize>, symbol: Option<usize>| {
+                                            prb.and_then(|prb| slot.event_indices.get(prb))
+                                                .zip(symbol)
+                                                .and_then(|(symbols, symbol)| *symbols.get(symbol)?)
+                                                == Some(row)
+                                        };
+                                        let square = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(cell_size));
+                                        for (inside, side) in [
+                                            (in_block(Some(prb + 1), Some(symbol)), [square.left_top(), square.right_top()]),
+                                            (
+                                                in_block(prb.checked_sub(1), Some(symbol)),
+                                                [square.left_bottom(), square.right_bottom()],
+                                            ),
+                                            (
+                                                in_block(Some(prb), symbol.checked_sub(1)),
+                                                [square.left_top(), square.left_bottom()],
+                                            ),
+                                            (
+                                                in_block(Some(prb), Some(symbol + 1)),
+                                                [square.right_top(), square.right_bottom()],
+                                            ),
+                                        ] {
+                                            if !inside {
+                                                outline.push(side);
+                                            }
+                                        }
                                     }
 
                                     if resource_type == ResourceType::Dmrs {
@@ -982,6 +1056,23 @@ impl ResourceBlocks {
                                 }
                             }
 
+                            // Outline linked blocks: the sides where they end
+                            let is_linked = |prb: Option<usize>| {
+                                prb.and_then(|prb| slot.event_indices.get(prb))
+                                    .is_some_and(|symbols| symbols.iter().flatten().any(|row| self.link_to(*row).is_some()))
+                            };
+                            if is_linked(Some(prb)) {
+                                let square = Rect::from_min_size(Pos2::new(slot_x, y), Vec2::splat(cell_size));
+                                outline.push([square.left_top(), square.left_bottom()]);
+                                outline.push([square.right_top(), square.right_bottom()]);
+                                if !is_linked(Some(prb + 1)) {
+                                    outline.push([square.left_top(), square.right_top()]);
+                                }
+                                if !is_linked(prb.checked_sub(1)) {
+                                    outline.push([square.left_bottom(), square.right_bottom()]);
+                                }
+                            }
+
                             // Check hover - single pass for both SSB and events
                             if let Some(pos) = pointer_pos
                                 && cell_rect.contains(pos)
@@ -1025,6 +1116,10 @@ impl ResourceBlocks {
                         );
                     }
                 }
+            }
+
+            for side in outline {
+                painter.line_segment(side, Stroke::new(2.0, theme.text_weak));
             }
 
             // Show tooltip for hovered cell
@@ -1103,6 +1198,9 @@ impl ResourceBlocks {
                                         break;
                                     }
                                 }
+                            }
+                            if let Some(link) = self.link_to(event_idx) {
+                                ui.label(egui::RichText::new(link.to_string()).strong());
                             }
                         });
                 }
@@ -1226,6 +1324,17 @@ impl ResourceBlocks {
                             painter.rect_stroke(hl_rect, 0.0, Stroke::new(1.5, theme.accent), STROKE_KIND_STYLE);
                         }
 
+                        // Sign of the links leading to this slot
+                        if let Some(signs) = link_slots.get(&(start_slot + slot_idx)) {
+                            painter.text(
+                                Pos2::new(slot_x + slot_width - 4.0, visible_rect.top() + header_height / 2.0),
+                                egui::Align2::RIGHT_CENTER,
+                                signs,
+                                egui::FontId::proportional(16.0),
+                                theme.text_strong,
+                            );
+                        }
+
                         // Frame.subframe on top line (wrap frame to 0-1023)
                         let display_frame = slot.frame_number % 1024;
                         let frame_text = format!("{}.{}", display_frame, subframe);
@@ -1262,6 +1371,19 @@ impl ResourceBlocks {
                     let fill = Color32::from_rgba_unmultiplied(theme.accent.r(), theme.accent.g(), theme.accent.b(), 70);
                     painter.rect_filled(hl_rect, 0.0, fill);
                     painter.rect_stroke(hl_rect, 0.0, Stroke::new(1.5, theme.accent), STROKE_KIND_STYLE);
+                }
+
+                // Signs of the links, above the slots they lead to
+                let visible = start_slot + vis_start_slot..start_slot + vis_end_slot;
+                for (slot, signs) in link_slots.iter().filter(|(slot, _)| visible.contains(slot)) {
+                    let slot_x = content_rect.left() + label_width + get_slot_rel_x(slot - start_slot);
+                    painter.text(
+                        Pos2::new(slot_x + slot_width / 2.0, visible_rect.top() + header_height - 1.0),
+                        egui::Align2::CENTER_BOTTOM,
+                        signs,
+                        egui::FontId::proportional(11.0),
+                        theme.text_strong,
+                    );
                 }
 
                 // Slot view: show frame number in middle of each frame
@@ -1419,6 +1541,10 @@ impl EventSubscriber for ResourceBlocks {
     fn on_event_focused(&mut self, event: &Trace, index: usize, context: &EventContext) {
         // Track focused event for highlight
         self.focused_trace_index = Some(index);
+        self.selected_phy = (event.layer == Layer::PHY).then_some(index);
+        self.linked = self
+            .selected_phy
+            .map_or_else(Vec::new, |index| related_rows(event, index, context.all_events));
 
         // If the focused event is a PHY trace or is carried by one, center the grid on it
         if let Some((phy_idx, phy)) = crate::panels::focus_phy(event, index, context.all_events) {
@@ -1442,6 +1568,14 @@ impl EventSubscriber for ResourceBlocks {
         }
     }
 
+    fn on_relations_updated(&mut self, indices: &[usize], context: &EventContext) {
+        if let Some(index) = self.selected_phy.filter(|index| indices.contains(index))
+            && let Some(event) = context.all_events.get(index)
+        {
+            self.linked = related_rows(event, index, context.all_events);
+        }
+    }
+
     fn on_events_cleared(&mut self) {
         log::debug!("ResourceBlocks: Clearing grid and PHY event cache");
         self.clear_slots();
@@ -1452,6 +1586,8 @@ impl EventSubscriber for ResourceBlocks {
         self.focused_trace_index = None;
         self.focused_phy_info = None;
         self.focused_hfn = None;
+        self.selected_phy = None;
+        self.linked.clear();
         self.scroll_pending = false;
         self.num_prbs = DEFAULT_NUM_PRBS;
         self.slots_per_subframe = DEFAULT_SLOTS_PER_SUBFRAME;
@@ -1515,6 +1651,23 @@ mod tests {
             }
         }
         panel
+    }
+
+    #[test]
+    fn the_signs_are_on_the_slots_the_links_lead_to() {
+        let mut data = tramex_tools::data::Data {
+            events: load_log(include_str!("../../../tramex-tools/tests/gnb_feedback.log")),
+            ..Default::default()
+        };
+        data.compute_all_associations(&tramex_tools::interface::association::AssociationRules::new());
+        let header = |index: usize| data.events[index].text.as_ref().unwrap()[0].as_str();
+        let pdsch = (0..data.events.len()).find(|i| header(*i).contains("983.6 PDSCH")).unwrap();
+
+        let mut panel = panel_with(&data.events);
+        panel.linked = related_rows(&data.events[pdsch], pdsch, &data.events);
+        // Its PDCCH is linked too, but `panel_with` leaves PDCCHs out
+        assert_eq!(panel.linked.len(), 2);
+        assert_eq!(panel.link_slots(), BTreeMap::from([(983 * 20 + 18, "↪".to_string())]));
     }
 
     /// HFN the panel gives the focused row `index` of `events`

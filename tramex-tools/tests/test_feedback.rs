@@ -178,7 +178,7 @@ fn batches_give_the_links_of_a_single_load() {
             for chunk in all.events.chunks(batch) {
                 let from = loaded.len();
                 loaded.extend_from_slice(chunk);
-                let updated = associator.advance(&mut loaded, &rules, from, all.metadata.dl_mu);
+                let updated = associator.advance(&mut loaded, &rules, from, &all.metadata);
                 assert!(
                     updated.iter().all(|i| *i < from),
                     "{fixture_name}/{batch}: only earlier traces are reported"
@@ -215,7 +215,7 @@ fn a_pdsch_waits_for_its_feedback_window() {
     let pdsch = idx(&all, "981.10 PDSCH");
     let mut loaded = all.events[..=pdsch].to_vec();
     let mut associator = Associator::new();
-    associator.advance(&mut loaded, &AssociationRules::new(), 0, all.metadata.dl_mu);
+    associator.advance(&mut loaded, &AssociationRules::new(), 0, &all.metadata);
     assert_eq!(loaded[pdsch].relation.feedback_at, AssociationStatus::Pending);
     associator.finish(&mut loaded);
     assert_eq!(loaded[pdsch].relation.feedback_at, AssociationStatus::NotFound);
